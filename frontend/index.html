@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#2563eb" />
+  <title>Office IT Asset &amp; Workstation QR Manager</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="./office-logo.jpg" alt="Sustainable Medical Billing" class="brand-logo" />
+      <span class="brand-sub">IT Asset &amp; Workstation QR Manager</span>
+    </div>
+    <div class="topbar-actions">
+      <span id="networkPill" class="status-pill status-online">● Connected</span>
+      <span id="syncPill" class="status-pill status-sync hidden" title="Click to sync now">0 Pending Sync</span>
+      <button id="changePassBtn" class="btn btn-secondary btn-sm hidden">Account Settings</button>
+      <button id="adminAuthBtn" class="btn btn-primary btn-sm">Admin Login</button>
+    </div>
+  </header>
+
+  <main id="dashboardView" class="container">
+    <section class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Total Workstations</div>
+        <div id="statTotal" class="stat-value">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Active Bays</div>
+        <div id="statActive" class="stat-value">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Vacant Bays</div>
+        <div id="statVacant" class="stat-value">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Access Mode</div>
+        <div id="statMode" class="stat-value" style="font-size:1.15rem;margin-top:10px;">Read-Only Viewer</div>
+      </div>
+    </section>
+
+    <section class="toolbar">
+      <div class="search-group">
+        <input id="searchInput" class="input search-input" type="text"
+          placeholder="Search Workstation ID, Employee, Monitor, Keyboard, Serial..." />
+        <select id="statusFilter" class="select">
+          <option value="ALL">All Status</option>
+          <option value="Active">Active</option>
+          <option value="Vacant">Vacant</option>
+          <option value="Maintenance">Maintenance</option>
+        </select>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        <button id="allQrBtn" class="btn btn-outline">All QR Codes</button>
+        <div id="adminToolbar" class="hidden" style="display:flex;flex-wrap:wrap;gap:8px;">
+          <button id="addWsBtn" class="btn btn-primary">+ Add Workstation</button>
+          <button id="exportCsvBtn" class="btn btn-outline">Export CSV</button>
+          <button id="backupJsonBtn" class="btn btn-outline">Backup JSON</button>
+          <label class="btn btn-outline" style="cursor:pointer;">
+            Restore JSON
+            <input id="restoreJsonInput" type="file" accept=".json" class="hidden" />
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <section id="wsGrid" class="cards-grid"></section>
+  </main>
+
+  <!-- Read-Only QR Scan View -->
+  <main id="scanView" class="container hidden">
+    <div style="max-width:520px;margin:0 auto 12px;">
+      <button id="backToDashBtn" class="btn btn-outline btn-sm">← Back to All Workstations</button>
+    </div>
+    <div id="scanCard" class="scan-view"></div>
+  </main>
+
+  <!-- Admin Login Modal -->
+  <div id="loginModal" class="modal-backdrop">
+    <div class="modal" style="max-width:400px;">
+      <div class="modal-header">
+        <h3>Admin Login</h3>
+        <button class="modal-close" data-close="loginModal">&times;</button>
+      </div>
+      <form id="loginForm">
+        <div class="form-group" style="margin-bottom:12px;">
+          <label>Username</label>
+          <input id="loginUser" class="input" type="text" required placeholder="admin" />
+        </div>
+        <div class="form-group" style="margin-bottom:10px;">
+          <label>Password</label>
+          <input id="loginPass" class="input" type="password" required placeholder="••••••••" />
+        </div>
+        <p style="font-size:0.78rem;color:var(--muted);">Default: <strong>admin</strong> / <strong>admin123</strong></p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close="loginModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Login</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Admin Account Settings Modal -->
+  <div id="passModal" class="modal-backdrop">
+    <div class="modal" style="max-width:420px;">
+      <div class="modal-header">
+        <h3>Admin Account Settings</h3>
+        <button class="modal-close" data-close="passModal">&times;</button>
+      </div>
+      <form id="passForm">
+        <div class="form-group" style="margin-bottom:12px;">
+          <label for="newUsername">Admin Name / Username</label>
+          <input id="newUsername" class="input" type="text" minlength="2" required placeholder="admin" />
+        </div>
+        <div class="form-group" style="margin-bottom:12px;">
+          <label for="curPass">Current Password *</label>
+          <input id="curPass" class="input" type="password" required placeholder="Confirm current password" />
+        </div>
+        <div class="form-group" style="margin-bottom:10px;">
+          <label for="newPass">New Password (leave blank to keep current)</label>
+          <input id="newPass" class="input" type="password" minlength="6" placeholder="Min 6 characters (optional)" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close="passModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add / Edit Workstation Modal -->
+  <div id="wsModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="wsModalTitle">Add Workstation</h3>
+        <button class="modal-close" data-close="wsModal">&times;</button>
+      </div>
+      <form id="wsForm">
+        <input type="hidden" id="editOriginalId" />
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Workstation ID *</label>
+            <input id="fWsId" class="input" required placeholder="e.g. WS-101" />
+          </div>
+          <div class="form-group">
+            <label>Bay / Floor *</label>
+            <input id="fBay" class="input" required placeholder="e.g. Floor 2 - Bay A" />
+          </div>
+          <div class="form-group">
+            <label>Employee Name</label>
+            <input id="fEmpName" class="input" placeholder="e.g. Karthik R" />
+          </div>
+          <div class="form-group">
+            <label>Employee ID</label>
+            <input id="fEmpId" class="input" placeholder="e.g. EMP-204" />
+          </div>
+          <div class="form-group">
+            <label>Monitor 1 Model &amp; Serial</label>
+            <input id="fMonitor1" class="input" placeholder="e.g. Dell P2422H (SN: DL9981)" />
+          </div>
+          <div class="form-group">
+            <label>Monitor 2 Model &amp; Serial</label>
+            <input id="fMonitor2" class="input" placeholder="e.g. HP E24 G4 (SN: HP4410)" />
+          </div>
+          <div class="form-group">
+            <label>Keyboard Details</label>
+            <input id="fKeyboard" class="input" placeholder="e.g. Logitech K120 Wired" />
+          </div>
+          <div class="form-group">
+            <label>Mouse Details</label>
+            <input id="fMouse" class="input" placeholder="e.g. Logitech B100 Optical" />
+          </div>
+          <div class="form-group">
+            <label>CPU / Laptop Serial</label>
+            <input id="fSystem" class="input" placeholder="e.g. HP ProDesk 400 (SN: HP7721)" />
+          </div>
+          <div class="form-group">
+            <label>Headset / UPS / Other</label>
+            <input id="fOther" class="input" placeholder="e.g. Jabra Evolve 20, APC UPS" />
+          </div>
+          <div class="form-group">
+            <label>Status</label>
+            <select id="fStatus" class="select">
+              <option value="Active">Active</option>
+              <option value="Vacant">Vacant</option>
+              <option value="Maintenance">Maintenance</option>
+            </select>
+          </div>
+          <div class="form-group full custom-devices-box">
+            <div class="custom-devices-header">
+              <label style="margin:0;">Manual New Devices (Admin Only)</label>
+              <button id="addCustomDeviceBtn" type="button" class="btn btn-outline btn-sm">+ Add Device</button>
+            </div>
+            <div id="customDevicesList" class="custom-devices-list"></div>
+          </div>
+          <div class="form-group full">
+            <label>Notes</label>
+            <input id="fNotes" class="input" placeholder="Optional remarks..." />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close="wsModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Workstation</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- QR Sticker Modal -->
+  <div id="qrModal" class="modal-backdrop">
+    <div class="modal" style="max-width:440px;">
+      <div class="modal-header">
+        <h3>Printable Bay QR Sticker</h3>
+        <button class="modal-close" data-close="qrModal">&times;</button>
+      </div>
+      <div id="printArea">
+        <div class="sticker-preview">
+          <img src="./office-logo.jpg" alt="Sustainable Medical Billing" class="sticker-logo" />
+          <div class="sticker-title">IT ASSET WORKSTATION</div>
+          <div id="stickerWsId" class="sticker-ws">WS-101</div>
+          <div id="stickerQrBox" class="sticker-qr"></div>
+          <div id="stickerBay" class="sticker-sub sticker-bay">Floor 2 - Bay A</div>
+          <div class="sticker-scan-hint" style="font-size:0.72rem;color:#64748b;margin-top:4px;">Scan QR to view asset details</div>
+          <div id="stickerUrl" class="sticker-url"></div>
+        </div>
+      </div>
+      <div class="qr-base-config">
+        <label for="qrPresetSelect">Permanent Sticker QR Mode</label>
+        <select id="qrPresetSelect" class="select" style="width:100%;margin-bottom:8px;">
+          <option value="mdns">Permanent Hostname (.local) — Same QR across different Wi-Fi</option>
+          <option value="lan">Current Wi-Fi IP — Best for current router</option>
+          <option value="custom">Permanent Cloud / Public URL — Works on ANY Wi-Fi &amp; 4G/5G</option>
+        </select>
+        <label for="qrBaseUrlInput">QR Base URL</label>
+        <div class="qr-base-row">
+          <input id="qrBaseUrlInput" class="input" type="url" placeholder="http://DESKTOP-00BG7EQ.local:3000" />
+          <button id="qrSavePermBtn" type="button" class="btn btn-primary btn-sm">Save Permanent</button>
+          <button id="qrBaseResetBtn" type="button" class="btn btn-outline btn-sm">Auto</button>
+        </div>
+        <div id="qrBaseHint" class="qr-base-hint"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close="qrModal">Close</button>
+        <button id="printStickerBtn" type="button" class="btn btn-primary">Print Sticker</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- All QR Stickers Modal -->
+  <div id="allQrModal" class="modal-backdrop">
+    <div class="modal" style="max-width:880px;">
+      <div class="modal-header">
+        <h3>All Workstation QR Stickers</h3>
+        <button class="modal-close" data-close="allQrModal">&times;</button>
+      </div>
+      <div class="qr-base-config" style="margin-top:0;margin-bottom:14px;">
+        <label for="allQrPresetSelect">Permanent Sticker QR Mode (applies to all stickers)</label>
+        <select id="allQrPresetSelect" class="select" style="width:100%;margin-bottom:8px;">
+          <option value="mdns">Permanent Hostname (.local) — Same QR across different Wi-Fi</option>
+          <option value="lan">Current Wi-Fi IP — Best for current router</option>
+          <option value="custom">Permanent Cloud / Public URL — Works on ANY Wi-Fi &amp; 4G/5G</option>
+        </select>
+        <label for="allQrBaseUrlInput">QR Base URL (applies to all QR codes)</label>
+        <div class="qr-base-row">
+          <input id="allQrBaseUrlInput" class="input" type="url" placeholder="http://DESKTOP-00BG7EQ.local:3000" />
+          <button id="allQrSavePermBtn" type="button" class="btn btn-primary btn-sm">Save Permanent</button>
+          <button id="allQrBaseResetBtn" type="button" class="btn btn-outline btn-sm">Auto</button>
+        </div>
+        <div id="allQrBaseHint" class="qr-base-hint"></div>
+      </div>
+      <div id="printAllArea">
+        <div id="allQrGrid" class="all-qr-grid"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close="allQrModal">Close</button>
+        <button id="printAllStickersBtn" type="button" class="btn btn-primary">Print All Stickers</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="./qrcode.js"></script>
+  <script src="./app.js"></script>
+</body>
+
+</html>

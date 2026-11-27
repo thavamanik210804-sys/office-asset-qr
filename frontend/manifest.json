@@ -1,0 +1,16 @@
+{
+  "name": "Office IT Asset & Workstation QR Manager",
+  "short_name": "AssetQR",
+  "description": "Offline & Online Office Workstation IT Asset Management with QR Stickers",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='36' fill='%232563eb'/%3E%3Cpath d='M48 48h36v36H48zm60 0h36v36h-36zM48 108h36v36H48zm60 0h16v16h-16zm20 20h16v16h-16zm-20 0h12v16h-12zm20-20h16v12h-16z' fill='%23ffffff'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}

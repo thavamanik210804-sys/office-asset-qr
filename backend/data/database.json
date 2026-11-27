@@ -1,0 +1,67 @@
+{
+  "admins": [
+    {
+      "id": 1,
+      "username": "admin",
+      "passwordHash": "$2a$10$5xvxHN.v3SCEN3kD7.KKRee3BApTzF.gpsV2jICd7O6ca1NveQh26",
+      "role": "admin",
+      "createdAt": "2026-11-26T07:15:57.092Z"
+    }
+  ],
+  "workstations": [
+    {
+      "id": "BAY-001",
+      "bay": "Floor 1 - Bay A",
+      "empName": "Arun Kumar",
+      "empId": "EMP-102",
+      "monitor1": "Dell P2422H (SN: DL-99812)",
+      "monitor2": "Samsung",
+      "keyboard": "Logitech K120 Wired",
+      "mouse": "Logitech B100 Optical",
+      "system": "HP ProDesk 400 G7 (SN: HP-55102)",
+      "other": "Jabra Evolve 20 Headset",
+      "customDevices": [
+        {
+          "name": "Charger",
+          "detail": "wewewe"
+        }
+      ],
+      "status": "Active",
+      "notes": "Dual display port cable installed",
+      "updatedAt": "2026-11-27T06:47:18.904Z"
+    },
+    {
+      "id": "WS-102",
+      "bay": "Floor 1 - Bay A",
+      "empName": "Priya Dharshini",
+      "empId": "EMP-108",
+      "monitor1": "HP E24 G4 (SN: HP-44109)",
+      "monitor2": "-sasasa",
+      "keyboard": "Dell KB216 Wired",
+      "mouse": "Dell MS116 Wired",
+      "system": "Lenovo ThinkCentre M70q (SN: LN-88210)",
+      "other": "APC 600VA UPS",
+      "customDevices": [],
+      "status": "Active",
+      "notes": "Verified in IT Audit",
+      "updatedAt": "2026-11-27T06:53:22.142Z"
+    },
+    {
+      "id": "WS-103",
+      "bay": "Floor 1 - Bay B",
+      "empName": "Unassigned",
+      "empId": "-",
+      "monitor": "Dell E2222H (SN: DL-33219)",
+      "keyboard": "Logitech K120 Wired",
+      "mouse": "Logitech B100 Optical",
+      "system": "Spare Desktop (SN: SP-1102)",
+      "other": "None",
+      "status": "Vacant",
+      "notes": "Ready for new joiner",
+      "updatedAt": "2026-11-26T07:15:56.994Z"
+    }
+  ],
+  "settings": {
+    "permanentUrl": ""
+  }
+}
