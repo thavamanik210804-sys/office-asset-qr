@@ -6,6 +6,11 @@ const os = require('os');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { initDB, readDB, writeDB } = require('./db');
+const {
+  parseSpreadsheetBuffer,
+  mapRowsToWorkstations,
+  buildSampleTemplateXlsx
+} = require('./excelParser');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -14,7 +19,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'office-asset-qr-local-secret-2026'
 initDB();
 
 app.use(cors());
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({ limit: '15mb' }));
 
 // Serve Frontend PWA static files directly from ../frontend
 const FRONTEND_DIR = path.join(__dirname, '..', 'frontend');
@@ -256,6 +261,90 @@ app.post('/api/sync', requireAdmin, (req, res) => {
 
   writeDB(db);
   res.json({ synced: ops.length, workstations: db.workstations });
+});
+
+// PUBLIC: Download sample Excel (.xlsx) import template
+app.get('/api/import/template', (req, res) => {
+  const xlsxBuf = buildSampleTemplateXlsx();
+  res.setHeader(
+    'Content-Type',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  );
+  res.setHeader('Content-Disposition', 'attachment; filename="office-assets-template.xlsx"');
+  res.send(xlsxBuf);
+});
+
+// ADMIN: Preview or apply Excel (.xlsx / .xls XML/HTML) or CSV import
+app.post('/api/import/excel', requireAdmin, (req, res) => {
+  const { filename = '', fileBase64 = '', mode = 'merge', dryRun = false } = req.body || {};
+  if (!fileBase64 || typeof fileBase64 !== 'string') {
+    return res.status(400).json({ error: 'Please select a spreadsheet file (.xlsx, .csv)' });
+  }
+  if (mode !== 'merge' && mode !== 'replace') {
+    return res.status(400).json({ error: 'Invalid import mode' });
+  }
+
+  let parsed;
+  try {
+    const cleanBase64 = fileBase64.includes(',') ? fileBase64.split(',').pop() : fileBase64;
+    const buffer = Buffer.from(cleanBase64, 'base64');
+    const rows = parseSpreadsheetBuffer(buffer, filename);
+    parsed = mapRowsToWorkstations(rows, sanitizeWorkstation);
+  } catch (err) {
+    return res.status(400).json({ error: err.message || 'Unable to parse spreadsheet' });
+  }
+
+  if (parsed.records.length === 0) {
+    return res.status(400).json({
+      error: 'No valid workstation rows found. Ensure Workstation ID values are filled.'
+    });
+  }
+
+  const db = readDB();
+  const existingMap = new Map(db.workstations.map((w, idx) => [w.id.toLowerCase(), idx]));
+  let added = 0;
+  let updated = 0;
+
+  if (mode === 'replace') {
+    added = parsed.records.length;
+    if (!dryRun) {
+      db.workstations = parsed.records;
+      writeDB(db);
+    }
+  } else {
+    const nextList = [...db.workstations];
+    const newItems = [];
+    for (const rec of parsed.records) {
+      const key = rec.id.toLowerCase();
+      if (existingMap.has(key)) {
+        updated++;
+        if (!dryRun) nextList[existingMap.get(key)] = rec;
+      } else {
+        added++;
+        if (!dryRun) newItems.push(rec);
+      }
+    }
+    if (!dryRun) {
+      db.workstations = [...newItems, ...nextList];
+      writeDB(db);
+    }
+  }
+
+  res.json({
+    dryRun: Boolean(dryRun),
+    mode,
+    stats: {
+      totalParsed: parsed.records.length,
+      added,
+      updated,
+      skipped: parsed.skippedRows.length
+    },
+    mappedFields: parsed.mappedFields,
+    extraColumns: parsed.extraColumns,
+    skippedRows: parsed.skippedRows.slice(0, 20),
+    preview: parsed.records.slice(0, 10),
+    ...(dryRun ? {} : { workstations: db.workstations })
+  });
 });
 
 function sanitizeCustomDevices(list) {

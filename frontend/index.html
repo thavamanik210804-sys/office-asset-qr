@@ -59,6 +59,7 @@
         <button id="allQrBtn" class="btn btn-outline">All QR Codes</button>
         <div id="adminToolbar" class="hidden" style="display:flex;flex-wrap:wrap;gap:8px;">
           <button id="addWsBtn" class="btn btn-primary">+ Add Workstation</button>
+          <button id="importExcelBtn" class="btn btn-outline">Import Excel / CSV</button>
           <button id="exportCsvBtn" class="btn btn-outline">Export CSV</button>
           <button id="backupJsonBtn" class="btn btn-outline">Backup JSON</button>
           <label class="btn btn-outline" style="cursor:pointer;">
@@ -279,6 +280,67 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-outline" data-close="allQrModal">Close</button>
         <button id="printAllStickersBtn" type="button" class="btn btn-primary">Print All Stickers</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Import Excel / CSV Modal -->
+  <div id="importExcelModal" class="modal-backdrop">
+    <div class="modal" style="max-width:740px;">
+      <div class="modal-header">
+        <h3>Import Workstations from Excel / CSV</h3>
+        <button class="modal-close" data-close="importExcelModal">&times;</button>
+      </div>
+      <div class="import-body">
+        <div id="importDropzone" class="import-dropzone">
+          <p style="font-weight:700;margin-bottom:4px;">Select or drop an Excel / CSV file</p>
+          <p style="font-size:0.8rem;color:var(--muted);margin-bottom:10px;">
+            Supports <strong>.xlsx</strong>, <strong>.csv</strong>, <strong>.tsv</strong>, and Excel XML/HTML <strong>.xls</strong>. Any extra columns are imported automatically as additional devices.
+          </p>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;">
+            <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+              Choose Excel / CSV File
+              <input id="excelFileInput" type="file" accept=".xlsx,.xls,.csv,.tsv" class="hidden" />
+            </label>
+            <button id="downloadExcelTemplateBtn" type="button" class="btn btn-outline btn-sm">Download Sample .xlsx Template</button>
+          </div>
+          <div id="importFileName" style="font-size:0.8rem;color:var(--primary);font-weight:600;margin-top:8px;"></div>
+        </div>
+
+        <div class="form-group" style="margin-top:12px;">
+          <label for="importModeSelect">Import Mode</label>
+          <select id="importModeSelect" class="select">
+            <option value="merge">Merge — Update matching Workstation IDs &amp; Add new rows (Recommended)</option>
+            <option value="replace">Replace All — Overwrite all existing workstations with this sheet</option>
+          </select>
+        </div>
+
+        <div id="importErrorBox" class="import-error hidden"></div>
+
+        <div id="excelPreviewBox" class="hidden" style="margin-top:12px;">
+          <div id="importStatsSummary" class="import-summary"></div>
+          <div id="importColumnsHint" style="font-size:0.76rem;color:var(--muted);margin:6px 0 8px;"></div>
+          <div class="import-preview-wrap">
+            <table class="import-table">
+              <thead>
+                <tr>
+                  <th>WS ID</th>
+                  <th>Bay</th>
+                  <th>Employee</th>
+                  <th>Monitor 1</th>
+                  <th>CPU / Laptop</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="importPreviewBody"></tbody>
+            </table>
+          </div>
+          <div id="importSkippedNote" style="font-size:0.76rem;color:#b45309;margin-top:6px;"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close="importExcelModal">Cancel</button>
+        <button id="confirmImportBtn" type="button" class="btn btn-primary" disabled>Import Workstations</button>
       </div>
     </div>
   </div>

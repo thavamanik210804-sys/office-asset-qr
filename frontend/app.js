@@ -11,6 +11,7 @@
   let serverOnline = navigator.onLine;
   let serverInfo = null;
   let activeQrWsId = null;
+  let excelImportState = { filename: '', fileBase64: '', previewData: null };
 
   function decodeTokenAdmin(jwtToken) {
     if (!jwtToken) return null;
@@ -830,6 +831,187 @@
       closeModal('wsModal');
       renderDashboard();
       showToast(`Saved ${record.id} offline (queued for sync)`);
+    }
+  });
+
+  function arrayBufferToBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  function resetExcelImportModal() {
+    excelImportState = { filename: '', fileBase64: '', previewData: null };
+    document.getElementById('excelFileInput').value = '';
+    document.getElementById('importFileName').textContent = '';
+    document.getElementById('importModeSelect').value = 'merge';
+    document.getElementById('importErrorBox').classList.add('hidden');
+    document.getElementById('excelPreviewBox').classList.add('hidden');
+    document.getElementById('confirmImportBtn').disabled = true;
+  }
+
+  async function requestExcelPreview() {
+    if (!excelImportState.fileBase64) return;
+    const errBox = document.getElementById('importErrorBox');
+    const prevBox = document.getElementById('excelPreviewBox');
+    const confirmBtn = document.getElementById('confirmImportBtn');
+    const mode = document.getElementById('importModeSelect').value;
+
+    errBox.classList.add('hidden');
+    prevBox.classList.add('hidden');
+    confirmBtn.disabled = true;
+
+    try {
+      const res = await fetch('/api/import/excel', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          filename: excelImportState.filename,
+          fileBase64: excelImportState.fileBase64,
+          mode,
+          dryRun: true
+        })
+      });
+      const data = await res.json();
+      if (res.status === 401) return logoutAdmin('Session expired. Please login again.');
+      if (!res.ok) {
+        errBox.textContent = data.error || 'Failed to read spreadsheet';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      excelImportState.previewData = data;
+      const { stats, mappedFields, extraColumns, preview, skippedRows } = data;
+      document.getElementById('importStatsSummary').innerHTML = `
+        <span>Ready to import: <strong>${stats.totalParsed}</strong> workstation(s)</span>
+        <span>• New: <strong>${stats.added}</strong></span>
+        <span>• Updated: <strong>${stats.updated}</strong></span>
+        ${stats.skipped ? `<span>• Skipped: <strong>${stats.skipped}</strong></span>` : ''}
+      `;
+
+      const extraHint = extraColumns.length
+        ? ` | Extra columns → Additional Devices: ${extraColumns.join(', ')}`
+        : '';
+      document.getElementById('importColumnsHint').textContent =
+        `Mapped: ${mappedFields.join(', ')}${extraHint}`;
+
+      document.getElementById('importPreviewBody').innerHTML = preview
+        .map(
+          (w) => `
+          <tr>
+            <td><strong>${escapeHtml(w.id)}</strong></td>
+            <td>${escapeHtml(w.bay)}</td>
+            <td>${escapeHtml(w.empName)}</td>
+            <td>${escapeHtml(getMonitor1(w))}</td>
+            <td>${escapeHtml(w.system)}</td>
+            <td>${escapeHtml(w.status)}</td>
+          </tr>`
+        )
+        .join('') +
+        (stats.totalParsed > preview.length
+          ? `<tr><td colspan="6" style="text-align:center;color:var(--muted);">...and ${stats.totalParsed - preview.length} more row(s)</td></tr>`
+          : '');
+
+      const skippedEl = document.getElementById('importSkippedNote');
+      if (skippedRows.length > 0) {
+        skippedEl.textContent = `Skipped rows: ${skippedRows.map((s) => `Row ${s.row} (${s.reason})`).join(', ')}`;
+      } else {
+        skippedEl.textContent = '';
+      }
+
+      prevBox.classList.remove('hidden');
+      confirmBtn.disabled = false;
+    } catch {
+      errBox.textContent = 'Cannot reach server to parse spreadsheet. Check connection.';
+      errBox.classList.remove('hidden');
+    }
+  }
+
+  function handleExcelFileSelection(file) {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      return showToast('File is too large (max 10 MB)');
+    }
+    document.getElementById('importFileName').textContent = `Selected: ${file.name}`;
+    const reader = new FileReader();
+    reader.onload = () => {
+      excelImportState.filename = file.name;
+      excelImportState.fileBase64 = arrayBufferToBase64(reader.result);
+      requestExcelPreview();
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  document.getElementById('importExcelBtn').addEventListener('click', () => {
+    if (!token) return showToast('Admin login required!');
+    resetExcelImportModal();
+    openModal('importExcelModal');
+  });
+
+  document.getElementById('excelFileInput').addEventListener('change', (e) => {
+    handleExcelFileSelection(e.target.files[0]);
+    e.target.value = '';
+  });
+
+  const importDropzone = document.getElementById('importDropzone');
+  importDropzone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    importDropzone.classList.add('dragover');
+  });
+  importDropzone.addEventListener('dragleave', () => importDropzone.classList.remove('dragover'));
+  importDropzone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    importDropzone.classList.remove('dragover');
+    if (e.dataTransfer.files[0]) handleExcelFileSelection(e.dataTransfer.files[0]);
+  });
+
+  document.getElementById('importModeSelect').addEventListener('change', () => {
+    if (excelImportState.fileBase64) requestExcelPreview();
+  });
+
+  document.getElementById('downloadExcelTemplateBtn').addEventListener('click', () => {
+    window.location.href = '/api/import/template';
+  });
+
+  document.getElementById('confirmImportBtn').addEventListener('click', async () => {
+    if (!token || !excelImportState.fileBase64) return;
+    const mode = document.getElementById('importModeSelect').value;
+    if (
+      mode === 'replace' &&
+      !confirm('Replace ALL existing workstations with the rows from this spreadsheet?')
+    ) {
+      return;
+    }
+    const confirmBtn = document.getElementById('confirmImportBtn');
+    confirmBtn.disabled = true;
+    try {
+      const res = await fetch('/api/import/excel', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          filename: excelImportState.filename,
+          fileBase64: excelImportState.fileBase64,
+          mode,
+          dryRun: false
+        })
+      });
+      const data = await res.json();
+      if (res.status === 401) return logoutAdmin('Session expired. Please login again.');
+      if (!res.ok) {
+        confirmBtn.disabled = false;
+        return showToast(data.error || 'Import failed');
+      }
+      saveCache(data.workstations);
+      renderDashboard();
+      closeModal('importExcelModal');
+      showToast(`Imported ${data.stats.added} new, ${data.stats.updated} updated!`);
+    } catch {
+      confirmBtn.disabled = false;
+      showToast('Server unreachable during import');
     }
   });
 
