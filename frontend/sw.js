@@ -1,5 +1,4 @@
-const CACHE_NAME = 'office-asset-qr-fullstack-v16';
-const RUNTIME_CACHE = 'office-asset-qr-api-v1';
+const CACHE_NAME = 'office-asset-qr-fullstack-v17';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -20,7 +19,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((k) => k !== CACHE_NAME && k !== RUNTIME_CACHE)
+          .filter((k) => k !== CACHE_NAME)
           .map((k) => caches.delete(k))
       )
     )
@@ -31,19 +30,6 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.pathname.startsWith('/api/')) {
-    if (event.request.method === 'GET' && url.pathname.startsWith('/api/workstations')) {
-      event.respondWith(
-        fetch(event.request)
-          .then((response) => {
-            if (response && response.ok) {
-              const clone = response.clone();
-              caches.open(RUNTIME_CACHE).then((cache) => cache.put(event.request, clone));
-            }
-            return response;
-          })
-          .catch(() => caches.match(event.request))
-      );
-    }
     return;
   }
   event.respondWith(

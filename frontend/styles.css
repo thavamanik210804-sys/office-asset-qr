@@ -103,6 +103,8 @@ body {
 .badge-maint { background: #fee2e2; color: #991b1b; }
 .badge-type-sys { background: #dbeafe; color: #1e40af; }
 .badge-type-lab { background: #f3e8ff; color: #6b21a8; }
+.badge-own { background: #ecfdf5; color: #047857; }
+.badge-rental { background: #fff7ed; color: #c2410c; }
 
 .ws-details {
   display: grid; grid-template-columns: 1fr; gap: 6px;

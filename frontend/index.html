@@ -54,6 +54,11 @@
           <option value="System User">System User</option>
           <option value="Lab User">Lab User</option>
         </select>
+        <select id="ownershipFilter" class="select">
+          <option value="ALL">All Ownership</option>
+          <option value="Own">Own</option>
+          <option value="Rental">Rental</option>
+        </select>
         <select id="statusFilter" class="select">
           <option value="ALL">All Status</option>
           <option value="Active">Active</option>
@@ -209,6 +214,13 @@
             <select id="fUserType" class="select">
               <option value="System User">System User</option>
               <option value="Lab User">Lab User</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Ownership *</label>
+            <select id="fOwnership" class="select">
+              <option value="Own">Own</option>
+              <option value="Rental">Rental</option>
             </select>
           </div>
           <div class="form-group">
@@ -389,6 +401,7 @@
                 <tr>
                   <th>WS ID</th>
                   <th>User Type</th>
+                  <th>Ownership</th>
                   <th>Bay</th>
                   <th>Employee</th>
                   <th>Monitor 1</th>

@@ -218,13 +218,13 @@ app.delete('/api/users/:id', requireAdmin, asyncHandler(async (req, res) => {
   res.json({ deleted: targetId });
 }));
 
-// PUBLIC: Get all workstations (Read-Only)
-app.get('/api/workstations', asyncHandler(async (req, res) => {
+// AUTHENTICATED: Get all workstations (Login required)
+app.get('/api/workstations', requireAuth, asyncHandler(async (req, res) => {
   res.json(await db.listWorkstations());
 }));
 
-// PUBLIC: Get single workstation by ID (Used when scanning QR code)
-app.get('/api/workstations/:id', asyncHandler(async (req, res) => {
+// AUTHENTICATED: Get single workstation by ID (Login required when scanning QR code)
+app.get('/api/workstations/:id', requireAuth, asyncHandler(async (req, res) => {
   const ws = await db.getWorkstationById(req.params.id);
   if (!ws) {
     return res.status(404).json({ error: 'Workstation not found' });
@@ -362,10 +362,19 @@ function normalizeUserType(val) {
   return 'System User';
 }
 
+function normalizeOwnership(val) {
+  const v = String(val || '').trim().toLowerCase();
+  if (v === 'rental' || v === 'rent' || v === 'rented' || v === 'lease' || v === 'leased') {
+    return 'Rental';
+  }
+  return 'Own';
+}
+
 function sanitizeWorkstation(body = {}) {
   return {
     id: String(body.id || '').trim().toUpperCase(),
     userType: normalizeUserType(body.userType),
+    ownership: normalizeOwnership(body.ownership),
     bay: String(body.bay || '').trim(),
     empName: String(body.empName || 'Unassigned').trim() || 'Unassigned',
     empId: String(body.empId || '-').trim() || '-',

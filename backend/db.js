@@ -10,6 +10,7 @@ const SEED_WORKSTATIONS = [
   {
     id: 'WS-101',
     userType: 'System User',
+    ownership: 'Own',
     bay: 'Floor 1 - Bay A',
     empName: 'Arun Kumar',
     empId: 'EMP-102',
@@ -27,6 +28,7 @@ const SEED_WORKSTATIONS = [
   {
     id: 'WS-102',
     userType: 'System User',
+    ownership: 'Own',
     bay: 'Floor 1 - Bay A',
     empName: 'Priya Dharshini',
     empId: 'EMP-108',
@@ -44,6 +46,7 @@ const SEED_WORKSTATIONS = [
   {
     id: 'WS-103',
     userType: 'Lab User',
+    ownership: 'Rental',
     bay: 'Floor 1 - Bay B',
     empName: 'Unassigned',
     empId: '-',
@@ -139,10 +142,19 @@ function normalizeUserTypeValue(val) {
   return 'System User';
 }
 
+function normalizeOwnershipValue(val) {
+  const v = String(val || '').trim().toLowerCase();
+  if (v === 'rental' || v === 'rent' || v === 'rented' || v === 'lease' || v === 'leased') {
+    return 'Rental';
+  }
+  return 'Own';
+}
+
 function rowToWorkstation(row) {
   return {
     id: row.id,
     userType: normalizeUserTypeValue(row.user_type),
+    ownership: normalizeOwnershipValue(row.ownership),
     bay: row.bay,
     empName: row.emp_name || 'Unassigned',
     empId: row.emp_id || '-',
@@ -162,19 +174,21 @@ function rowToWorkstation(row) {
 function normalizeJsonWorkstation(w) {
   return {
     ...w,
-    userType: normalizeUserTypeValue(w?.userType)
+    userType: normalizeUserTypeValue(w?.userType),
+    ownership: normalizeOwnershipValue(w?.ownership)
   };
 }
 
 async function pgInsertWorkstation(client, ws, createdAt = new Date()) {
   const { rows } = await client.query(
     `INSERT INTO workstations
-      (id, user_type, bay, emp_name, emp_id, monitor_1, monitor_2, keyboard, mouse, system, other, custom_devices, status, notes, updated_at, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16)
+      (id, user_type, ownership, bay, emp_name, emp_id, monitor_1, monitor_2, keyboard, mouse, system, other, custom_devices, status, notes, updated_at, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17)
      RETURNING *`,
     [
       ws.id,
       normalizeUserTypeValue(ws.userType),
+      normalizeOwnershipValue(ws.ownership),
       ws.bay,
       ws.empName,
       ws.empId,
@@ -197,16 +211,17 @@ async function pgInsertWorkstation(client, ws, createdAt = new Date()) {
 async function pgUpsertWorkstation(client, targetId, ws) {
   const { rows } = await client.query(
     `UPDATE workstations
-     SET id = $2, user_type = $3, bay = $4, emp_name = $5, emp_id = $6,
-         monitor_1 = $7, monitor_2 = $8, keyboard = $9, mouse = $10,
-         system = $11, other = $12, custom_devices = $13::jsonb,
-         status = $14, notes = $15, updated_at = $16
+     SET id = $2, user_type = $3, ownership = $4, bay = $5, emp_name = $6, emp_id = $7,
+         monitor_1 = $8, monitor_2 = $9, keyboard = $10, mouse = $11,
+         system = $12, other = $13, custom_devices = $14::jsonb,
+         status = $15, notes = $16, updated_at = $17
      WHERE LOWER(id) = LOWER($1)
      RETURNING *`,
     [
       targetId,
       ws.id,
       normalizeUserTypeValue(ws.userType),
+      normalizeOwnershipValue(ws.ownership),
       ws.bay,
       ws.empName,
       ws.empId,
@@ -247,6 +262,7 @@ async function initDB() {
       CREATE TABLE IF NOT EXISTS workstations (
         id VARCHAR(50) PRIMARY KEY,
         user_type VARCHAR(50) DEFAULT 'System User',
+        ownership VARCHAR(30) DEFAULT 'Own',
         bay VARCHAR(150) NOT NULL,
         emp_name VARCHAR(150) DEFAULT 'Unassigned',
         emp_id VARCHAR(50) DEFAULT '-',
@@ -271,6 +287,7 @@ async function initDB() {
 
     await client.query(`
       ALTER TABLE workstations ADD COLUMN IF NOT EXISTS user_type VARCHAR(50) DEFAULT 'System User';
+      ALTER TABLE workstations ADD COLUMN IF NOT EXISTS ownership VARCHAR(30) DEFAULT 'Own';
       ALTER TABLE workstations ADD COLUMN IF NOT EXISTS custom_devices JSONB DEFAULT '[]'::jsonb;
       ALTER TABLE workstations ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
     `);

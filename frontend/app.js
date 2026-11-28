@@ -11,6 +11,7 @@
   let serverOnline = navigator.onLine;
   let serverInfo = null;
   let activeQrWsId = null;
+  let activeScanWsId = null;
   let excelImportState = { filename: '', fileBase64: '', previewData: null };
 
   function decodeTokenAdmin(jwtToken) {
@@ -112,12 +113,25 @@
     return userType === 'Lab User' ? 'badge-type-lab' : 'badge-type-sys';
   }
 
+  function getOwnership(w) {
+    const v = String(w?.ownership || '').trim().toLowerCase();
+    if (v === 'rental' || v === 'rent' || v === 'rented' || v === 'lease' || v === 'leased') {
+      return 'Rental';
+    }
+    return 'Own';
+  }
+
+  function ownershipBadgeClass(ownership) {
+    return ownership === 'Rental' ? 'badge-rental' : 'badge-own';
+  }
+
   function updateAdminUI() {
     const loggedIn = isLoggedIn();
     const isAdmin = isAdminRole();
     const authBtn = document.getElementById('adminAuthBtn');
     const manageUsersBtn = document.getElementById('manageUsersBtn');
     const passBtn = document.getElementById('changePassBtn');
+    const allQrBtn = document.getElementById('allQrBtn');
     const adminToolbar = document.getElementById('adminToolbar');
     const restoreLabel = document.getElementById('restoreJsonLabel');
     const statMode = document.getElementById('statMode');
@@ -128,6 +142,7 @@
       authBtn.className = 'btn btn-danger btn-sm';
       passBtn.classList.remove('hidden');
       manageUsersBtn.classList.toggle('hidden', !isAdmin);
+      if (allQrBtn) allQrBtn.classList.remove('hidden');
       adminToolbar.classList.remove('hidden');
       if (restoreLabel) restoreLabel.classList.toggle('hidden', !isAdmin);
       statMode.textContent = currentAdmin?.username ? `${label}: ${currentAdmin.username}` : label;
@@ -137,8 +152,9 @@
       authBtn.className = 'btn btn-primary btn-sm';
       passBtn.classList.add('hidden');
       manageUsersBtn.classList.add('hidden');
+      if (allQrBtn) allQrBtn.classList.add('hidden');
       adminToolbar.classList.add('hidden');
-      statMode.textContent = 'Read-Only Viewer';
+      statMode.textContent = 'Login Required';
       statMode.style.color = '#64748b';
     }
   }
@@ -156,8 +172,18 @@
   }
 
   async function fetchWorkstations() {
+    if (!token) {
+      workstations = [];
+      updateNetworkUI();
+      renderDashboard();
+      return;
+    }
     try {
-      const res = await fetch('/api/workstations');
+      const res = await fetch('/api/workstations', { headers: authHeaders() });
+      if (res.status === 401) {
+        logoutAdmin('Session expired. Please login again.');
+        return;
+      }
       if (!res.ok) throw new Error();
       const data = await res.json();
       serverOnline = true;
@@ -195,12 +221,17 @@
     }
   }
 
-  function logoutAdmin(msg = 'Logged out of Admin mode') {
+  function logoutAdmin(msg = 'Logged out') {
     token = '';
     currentAdmin = null;
+    workstations = [];
     localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(CACHE_KEY);
     updateAdminUI();
     renderDashboard();
+    if (!document.getElementById('scanView').classList.contains('hidden') && activeScanWsId) {
+      openScanView(activeScanWsId);
+    }
     showToast(msg);
   }
 
@@ -250,11 +281,28 @@
   }
 
   function renderDashboard() {
-    const q = document.getElementById('searchInput').value.trim().toLowerCase();
-    const ut = document.getElementById('userTypeFilter').value;
-    const st = document.getElementById('statusFilter').value;
     const loggedIn = isLoggedIn();
     const isAdmin = isAdminRole();
+    const grid = document.getElementById('wsGrid');
+
+    if (!loggedIn) {
+      document.getElementById('statTotal').textContent = '-';
+      document.getElementById('statActive').textContent = '-';
+      document.getElementById('statVacant').textContent = '-';
+      grid.innerHTML = `
+        <div class="stat-card" style="grid-column:1/-1;text-align:center;padding:42px 24px;">
+          <h3 style="margin-bottom:8px;">Login Required</h3>
+          <p style="color:var(--muted);margin-bottom:16px;">Please login as Admin, Lab User, or System User to view and manage workstation asset details.</p>
+          <button type="button" class="btn btn-primary" onclick="document.getElementById('adminAuthBtn').click()">Login Now</button>
+        </div>
+      `;
+      return;
+    }
+
+    const q = document.getElementById('searchInput').value.trim().toLowerCase();
+    const ut = document.getElementById('userTypeFilter').value;
+    const own = document.getElementById('ownershipFilter').value;
+    const st = document.getElementById('statusFilter').value;
 
     document.getElementById('statTotal').textContent = workstations.length;
     document.getElementById('statActive').textContent = workstations.filter(w => w.status === 'Active').length;
@@ -262,14 +310,15 @@
 
     const filtered = workstations.filter(w => {
       const wsUserType = getUserType(w);
+      const wsOwnership = getOwnership(w);
       const matchUserType = ut === 'ALL' || wsUserType === ut;
+      const matchOwnership = own === 'ALL' || wsOwnership === own;
       const matchStatus = st === 'ALL' || w.status === st;
       const customHay = getCustomDevices(w).map(d => `${d.name} ${d.detail}`).join(' ');
-      const hay = `${w.id} ${wsUserType} ${w.bay} ${w.empName} ${w.empId} ${getMonitor1(w)} ${getMonitor2(w)} ${w.keyboard} ${w.mouse} ${w.system} ${w.other} ${customHay}`.toLowerCase();
-      return matchUserType && matchStatus && hay.includes(q);
+      const hay = `${w.id} ${wsUserType} ${wsOwnership} ${w.bay} ${w.empName} ${w.empId} ${getMonitor1(w)} ${getMonitor2(w)} ${w.keyboard} ${w.mouse} ${w.system} ${w.other} ${customHay}`.toLowerCase();
+      return matchUserType && matchOwnership && matchStatus && hay.includes(q);
     });
 
-    const grid = document.getElementById('wsGrid');
     if (filtered.length === 0) {
       grid.innerHTML = `<div class="stat-card" style="grid-column:1/-1;text-align:center;padding:36px;color:var(--muted);">No workstations found.</div>`;
       return;
@@ -277,6 +326,7 @@
 
     grid.innerHTML = filtered.map(w => {
       const wsUserType = getUserType(w);
+      const wsOwnership = getOwnership(w);
       const customRows = getCustomDevices(w)
         .map(d => `<div class="detail-row"><span class="detail-key">${escapeHtml(d.name)}</span><span class="detail-val">${escapeHtml(d.detail)}</span></div>`)
         .join('');
@@ -289,6 +339,7 @@
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;">
             <span class="badge ${userTypeBadgeClass(wsUserType)}">${escapeHtml(wsUserType)}</span>
+            <span class="badge ${ownershipBadgeClass(wsOwnership)}">${escapeHtml(wsOwnership)}</span>
             <span class="badge ${badgeClass(w.status)}">${escapeHtml(w.status)}</span>
           </div>
         </div>
@@ -304,9 +355,7 @@
         <div class="ws-actions">
           <button class="btn btn-outline btn-sm" onclick="window._app.openQr('${escapeAttr(w.id)}')">QR Sticker</button>
           <button class="btn btn-outline btn-sm" onclick="window._app.openScanView('${escapeAttr(w.id)}')">Scan View</button>
-          ${loggedIn ? `
-            <button class="btn btn-primary btn-sm" onclick="window._app.openEdit('${escapeAttr(w.id)}')">Edit</button>
-          ` : ''}
+          <button class="btn btn-primary btn-sm" onclick="window._app.openEdit('${escapeAttr(w.id)}')">Edit</button>
           ${isAdmin ? `
             <button class="btn btn-danger btn-sm" onclick="window._app.deleteWs('${escapeAttr(w.id)}')">Delete</button>
           ` : ''}
@@ -316,14 +365,69 @@
     }).join('');
   }
 
+  function renderScanLoginGate(wsId) {
+    const card = document.getElementById('scanCard');
+    card.innerHTML = `
+      <div class="scan-banner">
+        <img src="./office-logo.jpg" alt="Sustainable Medical Billing" class="scan-logo" />
+        <div style="font-size:0.78rem;opacity:0.85;letter-spacing:1px;">LOGIN REQUIRED</div>
+        <h2 style="font-size:1.7rem;margin:4px 0;">${escapeHtml(wsId)}</h2>
+        <div style="font-size:0.88rem;opacity:0.9;">Please sign in to view workstation details</div>
+      </div>
+      <div class="scan-body">
+        <form id="scanLoginForm">
+          <div class="form-group" style="margin-bottom:12px;">
+            <label for="scanLoginUser">Username</label>
+            <input id="scanLoginUser" class="input" type="text" required placeholder="admin / lab user / system user" autocomplete="username" />
+          </div>
+          <div class="form-group" style="margin-bottom:12px;">
+            <label for="scanLoginPass">Password</label>
+            <input id="scanLoginPass" class="input" type="password" required placeholder="••••••••" autocomplete="current-password" />
+          </div>
+          <div id="scanLoginErr" class="import-error hidden" style="margin-bottom:12px;"></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;padding:10px;">
+            Login &amp; View Workstation Details
+          </button>
+        </form>
+      </div>
+    `;
+
+    document.getElementById('scanLoginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('scanLoginErr');
+      errEl.classList.add('hidden');
+      const username = document.getElementById('scanLoginUser').value.trim();
+      const password = document.getElementById('scanLoginPass').value;
+      const result = await performLogin(username, password);
+      if (!result.ok) {
+        errEl.textContent = result.error;
+        errEl.classList.remove('hidden');
+        return;
+      }
+      await openScanView(wsId);
+    });
+  }
+
   async function openScanView(wsId) {
+    activeScanWsId = wsId;
     document.getElementById('dashboardView').classList.add('hidden');
     document.getElementById('scanView').classList.remove('hidden');
     const card = document.getElementById('scanCard');
 
+    if (!token) {
+      renderScanLoginGate(wsId);
+      return;
+    }
+
     let ws = null;
     try {
-      const res = await fetch(`/api/workstations/${encodeURIComponent(wsId)}`);
+      const res = await fetch(`/api/workstations/${encodeURIComponent(wsId)}`, {
+        headers: authHeaders()
+      });
+      if (res.status === 401) {
+        logoutAdmin('Please login to view workstation details.');
+        return;
+      }
       if (res.ok) {
         ws = await res.json();
         serverOnline = true;
@@ -355,10 +459,11 @@
         <img src="./office-logo.jpg" alt="Sustainable Medical Billing" class="scan-logo" />
         <div style="font-size:0.78rem;opacity:0.85;letter-spacing:1px;">WORKSTATION ASSET DETAILS</div>
         <h2 style="font-size:1.8rem;margin:4px 0;">${escapeHtml(ws.id)}</h2>
-        <div style="font-size:0.9rem;opacity:0.9;">${escapeHtml(getUserType(ws))} • ${escapeHtml(ws.bay)} • ${escapeHtml(ws.status)}</div>
+        <div style="font-size:0.9rem;opacity:0.9;">${escapeHtml(getUserType(ws))} • ${escapeHtml(getOwnership(ws))} • ${escapeHtml(ws.bay)} • ${escapeHtml(ws.status)}</div>
       </div>
       <div class="scan-body">
         <div class="scan-item"><span class="detail-key">User Type</span><span class="detail-val">${escapeHtml(getUserType(ws))}</span></div>
+        <div class="scan-item"><span class="detail-key">Ownership</span><span class="detail-val">${escapeHtml(getOwnership(ws))}</span></div>
         <div class="scan-item"><span class="detail-key">Employee Name</span><span class="detail-val">${escapeHtml(ws.empName)}</span></div>
         <div class="scan-item"><span class="detail-key">Employee ID</span><span class="detail-val">${escapeHtml(ws.empId)}</span></div>
         <div class="scan-item"><span class="detail-key">Monitor 1</span><span class="detail-val">${escapeHtml(getMonitor1(ws))}</span></div>
@@ -370,12 +475,12 @@
         ${customScanRows}
         <div class="scan-item"><span class="detail-key">Notes</span><span class="detail-val">${escapeHtml(ws.notes || '-')}</span></div>
         <div class="scan-item"><span class="detail-key">Last Updated</span><span class="detail-val">${escapeHtml(formatDate(ws.updatedAt))}</span></div>
-        <div class="readonly-note">Read-Only View — Only IT Admin can edit asset records.</div>
       </div>
     `;
   }
 
   function closeScanView() {
+    activeScanWsId = null;
     document.getElementById('scanView').classList.add('hidden');
     document.getElementById('dashboardView').classList.remove('hidden');
     if (window.location.search.includes('ws=')) {
@@ -579,6 +684,7 @@
     document.getElementById('editOriginalId').value = ws.id;
     document.getElementById('fWsId').value = ws.id;
     document.getElementById('fUserType').value = getUserType(ws);
+    document.getElementById('fOwnership').value = getOwnership(ws);
     document.getElementById('fBay').value = ws.bay;
     document.getElementById('fEmpName').value = ws.empName;
     document.getElementById('fEmpId').value = ws.empId;
@@ -694,6 +800,7 @@
   });
   document.getElementById('searchInput').addEventListener('input', renderDashboard);
   document.getElementById('userTypeFilter').addEventListener('change', renderDashboard);
+  document.getElementById('ownershipFilter').addEventListener('change', renderDashboard);
   document.getElementById('statusFilter').addEventListener('change', renderDashboard);
   document.getElementById('backToDashBtn').addEventListener('click', closeScanView);
   document.getElementById('allQrBtn').addEventListener('click', openAllQrs);
@@ -830,10 +937,7 @@
     openModal('passModal');
   });
 
-  document.getElementById('loginForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const username = document.getElementById('loginUser').value.trim();
-    const password = document.getElementById('loginPass').value;
+  async function performLogin(username, password) {
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
@@ -841,17 +945,29 @@
         body: JSON.stringify({ username, password })
       });
       const data = await res.json();
-      if (!res.ok) return showToast(data.error || 'Login failed');
+      if (!res.ok) return { ok: false, error: data.error || 'Login failed' };
       token = data.token;
       currentAdmin = data.admin || decodeTokenAdmin(token);
       localStorage.setItem(TOKEN_KEY, token);
-      closeModal('loginModal');
       updateAdminUI();
-      renderDashboard();
+      await fetchWorkstations();
       showToast(`${roleLabel(currentAdmin?.role)} Login Successful!`);
       flushSyncQueue();
+      return { ok: true };
     } catch {
-      showToast('Cannot reach server to login. Check connection.');
+      return { ok: false, error: 'Cannot reach server to login. Check connection.' };
+    }
+  }
+
+  document.getElementById('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const username = document.getElementById('loginUser').value.trim();
+    const password = document.getElementById('loginPass').value;
+    const result = await performLogin(username, password);
+    if (!result.ok) return showToast(result.error);
+    closeModal('loginModal');
+    if (!document.getElementById('scanView').classList.contains('hidden') && activeScanWsId) {
+      openScanView(activeScanWsId);
     }
   });
 
@@ -902,6 +1018,7 @@
     document.getElementById('wsForm').reset();
     document.getElementById('fUserType').value =
       currentAdmin?.role === 'lab_user' ? 'Lab User' : 'System User';
+    document.getElementById('fOwnership').value = 'Own';
     renderCustomDeviceRows([]);
     openModal('wsModal');
   });
@@ -913,6 +1030,7 @@
     const record = {
       id: document.getElementById('fWsId').value.trim().toUpperCase(),
       userType: document.getElementById('fUserType').value,
+      ownership: document.getElementById('fOwnership').value,
       bay: document.getElementById('fBay').value.trim(),
       empName: document.getElementById('fEmpName').value.trim() || 'Unassigned',
       empId: document.getElementById('fEmpId').value.trim() || '-',
@@ -1033,6 +1151,7 @@
           <tr>
             <td><strong>${escapeHtml(w.id)}</strong></td>
             <td>${escapeHtml(getUserType(w))}</td>
+            <td>${escapeHtml(getOwnership(w))}</td>
             <td>${escapeHtml(w.bay)}</td>
             <td>${escapeHtml(w.empName)}</td>
             <td>${escapeHtml(getMonitor1(w))}</td>
@@ -1042,7 +1161,7 @@
         )
         .join('') +
         (stats.totalParsed > preview.length
-          ? `<tr><td colspan="7" style="text-align:center;color:var(--muted);">...and ${stats.totalParsed - preview.length} more row(s)</td></tr>`
+          ? `<tr><td colspan="8" style="text-align:center;color:var(--muted);">...and ${stats.totalParsed - preview.length} more row(s)</td></tr>`
           : '');
 
       const skippedEl = document.getElementById('importSkippedNote');
@@ -1145,10 +1264,11 @@
   });
 
   document.getElementById('exportCsvBtn').addEventListener('click', () => {
-    const headers = ['Workstation ID','User Type','Bay','Employee Name','Employee ID','Monitor 1','Monitor 2','Keyboard','Mouse','CPU/Laptop','Other','Additional Devices','Status','Notes','Updated'];
+    const headers = ['Workstation ID','User Type','Ownership','Bay','Employee Name','Employee ID','Monitor 1','Monitor 2','Keyboard','Mouse','CPU/Laptop','Other','Additional Devices','Status','Notes','Updated'];
     const rows = workstations.map(w => [
       w.id,
       getUserType(w),
+      getOwnership(w),
       w.bay,
       w.empName,
       w.empId,
@@ -1219,8 +1339,9 @@
   updateAdminUI();
   updateNetworkUI();
   renderDashboard();
-  Promise.all([fetchServerInfo(), fetchWorkstations(), fetchCurrentAdmin()]).then(() => {
+  if (initialWsParam) openScanView(initialWsParam);
+  Promise.all([fetchServerInfo(), fetchCurrentAdmin(), fetchWorkstations()]).then(() => {
     flushSyncQueue();
-    if (initialWsParam) openScanView(initialWsParam);
+    if (initialWsParam && token) openScanView(initialWsParam);
   });
 })();

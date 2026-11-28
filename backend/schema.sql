@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS admins (
 CREATE TABLE IF NOT EXISTS workstations (
   id VARCHAR(50) PRIMARY KEY,
   user_type VARCHAR(50) DEFAULT 'System User',
+  ownership VARCHAR(30) DEFAULT 'Own',
   bay VARCHAR(150) NOT NULL,
   emp_name VARCHAR(150) DEFAULT 'Unassigned',
   emp_id VARCHAR(50) DEFAULT '-',
