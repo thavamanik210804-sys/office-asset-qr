@@ -4,9 +4,19 @@
   const TOKEN_KEY = 'office_asset_jwt_v2';
   const QR_BASE_KEY = 'office_asset_qr_base_v1';
 
-  let workstations = loadCache();
+  const initialWsParam = new URLSearchParams(window.location.search).get('ws');
+
+  // Clear any legacy persistent login/asset cache from localStorage
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(CACHE_KEY);
+  if (initialWsParam) {
+    // Always require fresh login on every QR code scan
+    sessionStorage.removeItem(TOKEN_KEY);
+  }
+
+  let workstations = [];
   let syncQueue = loadQueue();
-  let token = localStorage.getItem(TOKEN_KEY) || '';
+  let token = initialWsParam ? '' : (sessionStorage.getItem(TOKEN_KEY) || '');
   let currentAdmin = decodeTokenAdmin(token);
   let serverOnline = navigator.onLine;
   let serverInfo = null;
@@ -39,12 +49,8 @@
     });
   }
 
-  function loadCache() {
-    try { return JSON.parse(localStorage.getItem(CACHE_KEY) || '[]'); } catch { return []; }
-  }
   function saveCache(list) {
     workstations = list;
-    localStorage.setItem(CACHE_KEY, JSON.stringify(list));
   }
   function loadQueue() {
     try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch { return []; }
@@ -225,6 +231,7 @@
     token = '';
     currentAdmin = null;
     workstations = [];
+    sessionStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(CACHE_KEY);
     updateAdminUI();
@@ -949,7 +956,7 @@
       if (!res.ok) return { ok: false, error: data.error || 'Login failed' };
       token = data.token;
       currentAdmin = data.admin || decodeTokenAdmin(token);
-      localStorage.setItem(TOKEN_KEY, token);
+      sessionStorage.setItem(TOKEN_KEY, token);
       updateAdminUI();
       await fetchWorkstations();
       showToast(`${roleLabel(currentAdmin?.role)} Login Successful!`);
@@ -996,7 +1003,7 @@
       if (!res.ok) return showToast(data.error || 'Update failed');
       if (data.token) {
         token = data.token;
-        localStorage.setItem(TOKEN_KEY, token);
+        sessionStorage.setItem(TOKEN_KEY, token);
       }
       currentAdmin = data.admin || decodeTokenAdmin(token);
       closeModal('passModal');
@@ -1371,7 +1378,6 @@
   window._app = { openQr, openScanView, openEdit, deleteWs, deleteUser };
 
   // Init
-  const initialWsParam = new URLSearchParams(window.location.search).get('ws');
   if (initialWsParam) {
     document.getElementById('dashboardView').classList.add('hidden');
     document.getElementById('scanView').classList.remove('hidden');
