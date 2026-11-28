@@ -1,4 +1,4 @@
-const CACHE_NAME = 'office-asset-qr-fullstack-v15';
+const CACHE_NAME = 'office-asset-qr-fullstack-v16';
 const RUNTIME_CACHE = 'office-asset-qr-api-v1';
 const STATIC_ASSETS = [
   './',

@@ -9,6 +9,7 @@ const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
 const SEED_WORKSTATIONS = [
   {
     id: 'WS-101',
+    userType: 'System User',
     bay: 'Floor 1 - Bay A',
     empName: 'Arun Kumar',
     empId: 'EMP-102',
@@ -25,6 +26,7 @@ const SEED_WORKSTATIONS = [
   },
   {
     id: 'WS-102',
+    userType: 'System User',
     bay: 'Floor 1 - Bay A',
     empName: 'Priya Dharshini',
     empId: 'EMP-108',
@@ -41,6 +43,7 @@ const SEED_WORKSTATIONS = [
   },
   {
     id: 'WS-103',
+    userType: 'Lab User',
     bay: 'Floor 1 - Bay B',
     empName: 'Unassigned',
     empId: '-',
@@ -52,7 +55,7 @@ const SEED_WORKSTATIONS = [
     other: 'None',
     customDevices: [],
     status: 'Vacant',
-    notes: 'Ready for new joiner',
+    notes: 'Ready for lab use',
     updatedAt: new Date().toISOString()
   }
 ];
@@ -130,9 +133,16 @@ function rowToAdmin(row) {
   };
 }
 
+function normalizeUserTypeValue(val) {
+  const v = String(val || '').trim().toLowerCase();
+  if (v === 'lab' || v === 'lab user' || v === 'lab_user' || v === 'labuser') return 'Lab User';
+  return 'System User';
+}
+
 function rowToWorkstation(row) {
   return {
     id: row.id,
+    userType: normalizeUserTypeValue(row.user_type),
     bay: row.bay,
     empName: row.emp_name || 'Unassigned',
     empId: row.emp_id || '-',
@@ -149,14 +159,22 @@ function rowToWorkstation(row) {
   };
 }
 
+function normalizeJsonWorkstation(w) {
+  return {
+    ...w,
+    userType: normalizeUserTypeValue(w?.userType)
+  };
+}
+
 async function pgInsertWorkstation(client, ws, createdAt = new Date()) {
   const { rows } = await client.query(
     `INSERT INTO workstations
-      (id, bay, emp_name, emp_id, monitor_1, monitor_2, keyboard, mouse, system, other, custom_devices, status, notes, updated_at, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15)
+      (id, user_type, bay, emp_name, emp_id, monitor_1, monitor_2, keyboard, mouse, system, other, custom_devices, status, notes, updated_at, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16)
      RETURNING *`,
     [
       ws.id,
+      normalizeUserTypeValue(ws.userType),
       ws.bay,
       ws.empName,
       ws.empId,
@@ -179,15 +197,16 @@ async function pgInsertWorkstation(client, ws, createdAt = new Date()) {
 async function pgUpsertWorkstation(client, targetId, ws) {
   const { rows } = await client.query(
     `UPDATE workstations
-     SET id = $2, bay = $3, emp_name = $4, emp_id = $5,
-         monitor_1 = $6, monitor_2 = $7, keyboard = $8, mouse = $9,
-         system = $10, other = $11, custom_devices = $12::jsonb,
-         status = $13, notes = $14, updated_at = $15
+     SET id = $2, user_type = $3, bay = $4, emp_name = $5, emp_id = $6,
+         monitor_1 = $7, monitor_2 = $8, keyboard = $9, mouse = $10,
+         system = $11, other = $12, custom_devices = $13::jsonb,
+         status = $14, notes = $15, updated_at = $16
      WHERE LOWER(id) = LOWER($1)
      RETURNING *`,
     [
       targetId,
       ws.id,
+      normalizeUserTypeValue(ws.userType),
       ws.bay,
       ws.empName,
       ws.empId,
@@ -227,6 +246,7 @@ async function initDB() {
 
       CREATE TABLE IF NOT EXISTS workstations (
         id VARCHAR(50) PRIMARY KEY,
+        user_type VARCHAR(50) DEFAULT 'System User',
         bay VARCHAR(150) NOT NULL,
         emp_name VARCHAR(150) DEFAULT 'Unassigned',
         emp_id VARCHAR(50) DEFAULT '-',
@@ -250,6 +270,7 @@ async function initDB() {
     `);
 
     await client.query(`
+      ALTER TABLE workstations ADD COLUMN IF NOT EXISTS user_type VARCHAR(50) DEFAULT 'System User';
       ALTER TABLE workstations ADD COLUMN IF NOT EXISTS custom_devices JSONB DEFAULT '[]'::jsonb;
       ALTER TABLE workstations ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
     `);
@@ -364,10 +385,93 @@ async function updateAdmin(id, { username, passwordHash }) {
   return rows[0] ? rowToAdmin(rows[0]) : null;
 }
 
+async function listUsers() {
+  const pg = getPool();
+  if (!pg) {
+    return readJsonDB().admins.map(({ id, username, role, createdAt }) => ({
+      id,
+      username,
+      role: role || 'admin',
+      createdAt
+    }));
+  }
+  const { rows } = await pg.query(
+    'SELECT id, username, role, created_at FROM admins ORDER BY id ASC'
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    username: r.username,
+    role: r.role || 'admin',
+    createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString()
+  }));
+}
+
+async function createUser({ username, passwordHash, role }) {
+  const pg = getPool();
+  if (!pg) {
+    const db = readJsonDB();
+    if (db.admins.some((a) => a.username.toLowerCase() === username.toLowerCase())) {
+      return { conflict: true };
+    }
+    const nextId = db.admins.reduce((max, a) => Math.max(max, Number(a.id) || 0), 0) + 1;
+    const created = {
+      id: nextId,
+      username,
+      passwordHash,
+      role,
+      createdAt: new Date().toISOString()
+    };
+    db.admins.push(created);
+    writeJsonDB(db);
+    return {
+      user: {
+        id: created.id,
+        username: created.username,
+        role: created.role,
+        createdAt: created.createdAt
+      }
+    };
+  }
+
+  const existing = await pg.query(
+    'SELECT 1 FROM admins WHERE LOWER(username) = LOWER($1) LIMIT 1',
+    [username]
+  );
+  if (existing.rowCount > 0) return { conflict: true };
+
+  const { rows } = await pg.query(
+    'INSERT INTO admins (username, password_hash, role) VALUES ($1, $2, $3) RETURNING id, username, role, created_at',
+    [username, passwordHash, role]
+  );
+  const r = rows[0];
+  return {
+    user: {
+      id: r.id,
+      username: r.username,
+      role: r.role,
+      createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString()
+    }
+  };
+}
+
+async function deleteUser(id) {
+  const pg = getPool();
+  if (!pg) {
+    const db = readJsonDB();
+    const before = db.admins.length;
+    db.admins = db.admins.filter((a) => a.id !== id);
+    if (db.admins.length === before) return false;
+    writeJsonDB(db);
+    return true;
+  }
+  const { rowCount } = await pg.query('DELETE FROM admins WHERE id = $1', [id]);
+  return rowCount > 0;
+}
+
 async function listWorkstations() {
   const pg = getPool();
   if (!pg) {
-    return readJsonDB().workstations;
+    return readJsonDB().workstations.map(normalizeJsonWorkstation);
   }
   const { rows } = await pg.query(
     'SELECT * FROM workstations ORDER BY created_at DESC, id ASC'
@@ -379,9 +483,8 @@ async function getWorkstationById(id) {
   const pg = getPool();
   if (!pg) {
     const db = readJsonDB();
-    return (
-      db.workstations.find((w) => w.id.toLowerCase() === String(id).toLowerCase()) || null
-    );
+    const found = db.workstations.find((w) => w.id.toLowerCase() === String(id).toLowerCase());
+    return found ? normalizeJsonWorkstation(found) : null;
   }
   const { rows } = await pg.query(
     'SELECT * FROM workstations WHERE LOWER(id) = LOWER($1) LIMIT 1',
@@ -650,6 +753,9 @@ module.exports = {
   getAdminById,
   isAdminUsernameTaken,
   updateAdmin,
+  listUsers,
+  createUser,
+  deleteUser,
   listWorkstations,
   getWorkstationById,
   createWorkstation,

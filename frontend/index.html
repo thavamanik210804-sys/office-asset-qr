@@ -19,8 +19,9 @@
     <div class="topbar-actions">
       <span id="networkPill" class="status-pill status-online">● Connected</span>
       <span id="syncPill" class="status-pill status-sync hidden" title="Click to sync now">0 Pending Sync</span>
+      <button id="manageUsersBtn" class="btn btn-secondary btn-sm hidden">Manage Users</button>
       <button id="changePassBtn" class="btn btn-secondary btn-sm hidden">Account Settings</button>
-      <button id="adminAuthBtn" class="btn btn-primary btn-sm">Admin Login</button>
+      <button id="adminAuthBtn" class="btn btn-primary btn-sm">Login</button>
     </div>
   </header>
 
@@ -48,6 +49,11 @@
       <div class="search-group">
         <input id="searchInput" class="input search-input" type="text"
           placeholder="Search Workstation ID, Employee, Monitor, Keyboard, Serial..." />
+        <select id="userTypeFilter" class="select">
+          <option value="ALL">All User Types</option>
+          <option value="System User">System User</option>
+          <option value="Lab User">Lab User</option>
+        </select>
         <select id="statusFilter" class="select">
           <option value="ALL">All Status</option>
           <option value="Active">Active</option>
@@ -62,7 +68,7 @@
           <button id="importExcelBtn" class="btn btn-outline">Import Excel / CSV</button>
           <button id="exportCsvBtn" class="btn btn-outline">Export CSV</button>
           <button id="backupJsonBtn" class="btn btn-outline">Backup JSON</button>
-          <label class="btn btn-outline" style="cursor:pointer;">
+          <label id="restoreJsonLabel" class="btn btn-outline" style="cursor:pointer;">
             Restore JSON
             <input id="restoreJsonInput" type="file" accept=".json" class="hidden" />
           </label>
@@ -81,23 +87,23 @@
     <div id="scanCard" class="scan-view"></div>
   </main>
 
-  <!-- Admin Login Modal -->
+  <!-- Login Modal (Admin / Lab User / System User) -->
   <div id="loginModal" class="modal-backdrop">
     <div class="modal" style="max-width:400px;">
       <div class="modal-header">
-        <h3>Admin Login</h3>
+        <h3>User / Admin Login</h3>
         <button class="modal-close" data-close="loginModal">&times;</button>
       </div>
       <form id="loginForm">
         <div class="form-group" style="margin-bottom:12px;">
           <label>Username</label>
-          <input id="loginUser" class="input" type="text" required placeholder="admin" />
+          <input id="loginUser" class="input" type="text" required placeholder="admin / lab user / system user" />
         </div>
         <div class="form-group" style="margin-bottom:10px;">
           <label>Password</label>
           <input id="loginPass" class="input" type="password" required placeholder="••••••••" />
         </div>
-        <p style="font-size:0.78rem;color:var(--muted);">Default: <strong>admin</strong> / <strong>admin123</strong></p>
+        <p style="font-size:0.78rem;color:var(--muted);">Default Admin: <strong>admin</strong> / <strong>admin123</strong></p>
         <div class="modal-footer">
           <button type="button" class="btn btn-outline" data-close="loginModal">Cancel</button>
           <button type="submit" class="btn btn-primary">Login</button>
@@ -106,17 +112,17 @@
     </div>
   </div>
 
-  <!-- Admin Account Settings Modal -->
+  <!-- Account Settings Modal -->
   <div id="passModal" class="modal-backdrop">
     <div class="modal" style="max-width:420px;">
       <div class="modal-header">
-        <h3>Admin Account Settings</h3>
+        <h3>Account Settings</h3>
         <button class="modal-close" data-close="passModal">&times;</button>
       </div>
       <form id="passForm">
         <div class="form-group" style="margin-bottom:12px;">
-          <label for="newUsername">Admin Name / Username</label>
-          <input id="newUsername" class="input" type="text" minlength="2" required placeholder="admin" />
+          <label for="newUsername">Name / Username</label>
+          <input id="newUsername" class="input" type="text" minlength="2" required placeholder="username" />
         </div>
         <div class="form-group" style="margin-bottom:12px;">
           <label for="curPass">Current Password *</label>
@@ -134,6 +140,56 @@
     </div>
   </div>
 
+  <!-- Manage Users Modal (Admin Only) -->
+  <div id="usersModal" class="modal-backdrop">
+    <div class="modal" style="max-width:600px;">
+      <div class="modal-header">
+        <h3>Manage Lab User &amp; System User Accounts</h3>
+        <button class="modal-close" data-close="usersModal">&times;</button>
+      </div>
+      <form id="createUserForm" style="background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:14px;">
+        <div style="font-size:0.84rem;font-weight:700;margin-bottom:8px;">+ Create New User</div>
+        <div class="form-grid" style="grid-template-columns:1fr 1fr 1fr;">
+          <div class="form-group">
+            <label for="uUsername">Username *</label>
+            <input id="uUsername" class="input" type="text" minlength="2" required placeholder="e.g. lab1" />
+          </div>
+          <div class="form-group">
+            <label for="uPassword">Password *</label>
+            <input id="uPassword" class="input" type="password" minlength="6" required placeholder="Min 6 chars" />
+          </div>
+          <div class="form-group">
+            <label for="uRole">Role *</label>
+            <select id="uRole" class="select">
+              <option value="lab_user">Lab User</option>
+              <option value="system_user">System User</option>
+              <option value="admin">Admin</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;margin-top:10px;">
+          <button type="submit" class="btn btn-primary btn-sm">Create User</button>
+        </div>
+      </form>
+      <div class="import-preview-wrap" style="max-height:260px;">
+        <table class="import-table">
+          <thead>
+            <tr>
+              <th>Username</th>
+              <th>Role</th>
+              <th>Created</th>
+              <th style="text-align:right;">Action</th>
+            </tr>
+          </thead>
+          <tbody id="usersTableBody"></tbody>
+        </table>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close="usersModal">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Add / Edit Workstation Modal -->
   <div id="wsModal" class="modal-backdrop">
     <div class="modal">
@@ -147,6 +203,13 @@
           <div class="form-group">
             <label>Workstation ID *</label>
             <input id="fWsId" class="input" required placeholder="e.g. WS-101" />
+          </div>
+          <div class="form-group">
+            <label>User Type *</label>
+            <select id="fUserType" class="select">
+              <option value="System User">System User</option>
+              <option value="Lab User">Lab User</option>
+            </select>
           </div>
           <div class="form-group">
             <label>Bay / Floor *</label>
@@ -325,6 +388,7 @@
               <thead>
                 <tr>
                   <th>WS ID</th>
+                  <th>User Type</th>
                   <th>Bay</th>
                   <th>Employee</th>
                   <th>Monitor 1</th>

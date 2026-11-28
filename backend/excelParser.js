@@ -362,6 +362,7 @@ function parseSpreadsheetBuffer(buffer, filename = '') {
 
 const HEADER_ALIASES = {
   id: ['workstationid', 'wsid', 'stationid', 'assetid', 'id', 'workstation', 'deskid', 'seatid', 'bayid', 'pcid', 'systemid'],
+  userType: ['usertype', 'workstationtype', 'wstype', 'type', 'category', 'usercategory', 'laborsystem'],
   bay: ['bay', 'bayfloor', 'floorbay', 'baylocation', 'location', 'wing', 'desk', 'cubicle'],
   floor: ['floor', 'level'],
   empName: ['employeename', 'empname', 'employee', 'name', 'staffname', 'assignedto', 'user', 'staff', 'fullname'],
@@ -485,6 +486,7 @@ function mapRowsToWorkstations(rows, sanitizeWorkstation) {
 
     const record = sanitizeWorkstation({
       id: wsId,
+      userType: rawObj.userType || 'System User',
       bay: bayVal,
       empName: rawObj.empName || 'Unassigned',
       empId: rawObj.empId || '-',
@@ -637,9 +639,9 @@ function buildXlsxFromRows(rows, sheetName = 'Workstations') {
 
 function buildSampleTemplateXlsx() {
   return buildXlsxFromRows([
-    ['Workstation ID', 'Bay', 'Employee Name', 'Employee ID', 'Monitor 1', 'Monitor 2', 'Keyboard', 'Mouse', 'CPU/Laptop', 'Other', 'Additional Devices', 'Status', 'Notes'],
-    ['WS-201', 'Floor 2 - Bay A', 'Karthik R', 'EMP-201', 'Dell P2422H (SN: DL-1001)', '-', 'Logitech K120', 'Logitech B100', 'HP ProDesk 400 (SN: HP-2001)', 'Jabra Evolve 20', 'Webcam: Logitech C270', 'Active', 'New workstation'],
-    ['WS-202', 'Floor 2 - Bay B', 'Unassigned', '-', 'HP E24 G4 (SN: HP-1002)', '-', 'Dell KB216', 'Dell MS116', 'Spare Desktop (SN: SP-2002)', '-', '', 'Vacant', 'Ready for onboarding']
+    ['Workstation ID', 'User Type', 'Bay', 'Employee Name', 'Employee ID', 'Monitor 1', 'Monitor 2', 'Keyboard', 'Mouse', 'CPU/Laptop', 'Other', 'Additional Devices', 'Status', 'Notes'],
+    ['WS-201', 'System User', 'Floor 2 - Bay A', 'Karthik R', 'EMP-201', 'Dell P2422H (SN: DL-1001)', '-', 'Logitech K120', 'Logitech B100', 'HP ProDesk 400 (SN: HP-2001)', 'Jabra Evolve 20', 'Webcam: Logitech C270', 'Active', 'New workstation'],
+    ['WS-202', 'Lab User', 'Floor 2 - Lab B', 'Unassigned', '-', 'HP E24 G4 (SN: HP-1002)', '-', 'Dell KB216', 'Dell MS116', 'Spare Desktop (SN: SP-2002)', '-', '', 'Vacant', 'Ready for lab onboarding']
   ]);
 }
 

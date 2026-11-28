@@ -25,20 +25,30 @@ app.use(express.static(FRONTEND_DIR));
 
 const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-// Auth Middleware (Admin Only)
-function requireAdmin(req, res, next) {
+// Auth Middleware (Any logged-in user: admin, lab_user, system_user)
+function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
   if (!token) {
-    return res.status(401).json({ error: 'Admin authentication required' });
+    return res.status(401).json({ error: 'Authentication required' });
   }
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
+    req.user = decoded;
     req.admin = decoded;
     next();
   } catch (err) {
-    return res.status(401).json({ error: 'Invalid or expired admin session' });
+    return res.status(401).json({ error: 'Invalid or expired session' });
   }
+}
+
+function requireAdmin(req, res, next) {
+  requireAuth(req, res, () => {
+    if (req.user?.role !== 'admin') {
+      return res.status(403).json({ error: 'Admin access required for this action' });
+    }
+    next();
+  });
 }
 
 // Health check
@@ -82,16 +92,16 @@ app.post('/api/auth/login', asyncHandler(async (req, res) => {
 }));
 
 // Verify token
-app.get('/api/auth/me', requireAdmin, asyncHandler(async (req, res) => {
-  const admin = await db.getAdminById(req.admin.id);
+app.get('/api/auth/me', requireAuth, asyncHandler(async (req, res) => {
+  const admin = await db.getAdminById(req.user.id);
   if (!admin) {
-    return res.status(401).json({ error: 'Admin account not found' });
+    return res.status(401).json({ error: 'Account not found' });
   }
   res.json({ admin: formatAdmin(admin) });
 }));
 
-// Update Admin Profile (Own Username & Password)
-app.put('/api/auth/profile', requireAdmin, asyncHandler(async (req, res) => {
+// Update Own Profile (Username & Password - Admin, Lab User, System User)
+app.put('/api/auth/profile', requireAuth, asyncHandler(async (req, res) => {
   const { currentPassword, newUsername, newPassword } = req.body || {};
   if (!currentPassword) {
     return res.status(400).json({ error: 'Current password is required' });
@@ -102,22 +112,22 @@ app.put('/api/auth/profile', requireAdmin, asyncHandler(async (req, res) => {
   const hasNewPassword = newPassword !== undefined && String(newPassword).length > 0;
 
   if (newUsername !== undefined && trimmedUsername.length < 2) {
-    return res.status(400).json({ error: 'Admin name must be at least 2 characters' });
+    return res.status(400).json({ error: 'Name must be at least 2 characters' });
   }
   if (hasNewPassword && String(newPassword).length < 6) {
     return res.status(400).json({ error: 'New password must be at least 6 characters' });
   }
   if (!hasNewUsername && !hasNewPassword) {
-    return res.status(400).json({ error: 'Provide a new admin name or new password' });
+    return res.status(400).json({ error: 'Provide a new name or new password' });
   }
 
-  const admin = await findAndVerifyAdmin(req.admin.id, currentPassword);
+  const admin = await findAndVerifyAdmin(req.user.id, currentPassword);
   if (!admin) {
     return res.status(401).json({ error: 'Current password is incorrect' });
   }
 
   if (hasNewUsername && (await db.isAdminUsernameTaken(trimmedUsername, admin.id))) {
-    return res.status(409).json({ error: 'That admin username is already taken' });
+    return res.status(409).json({ error: 'That username is already taken' });
   }
 
   const updated = await db.updateAdmin(admin.id, {
@@ -127,20 +137,20 @@ app.put('/api/auth/profile', requireAdmin, asyncHandler(async (req, res) => {
 
   const token = signAdminToken(updated);
   res.json({
-    message: 'Admin account updated successfully',
+    message: 'Account updated successfully',
     token,
     admin: formatAdmin(updated)
   });
 }));
 
-// Change Admin Password (kept for backwards compatibility)
-app.post('/api/auth/change-password', requireAdmin, asyncHandler(async (req, res) => {
+// Change Own Password (kept for backwards compatibility)
+app.post('/api/auth/change-password', requireAuth, asyncHandler(async (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
   if (!currentPassword || !newPassword || String(newPassword).length < 6) {
     return res.status(400).json({ error: 'New password must be at least 6 characters' });
   }
 
-  const admin = await findAndVerifyAdmin(req.admin.id, currentPassword);
+  const admin = await findAndVerifyAdmin(req.user.id, currentPassword);
   if (!admin) {
     return res.status(401).json({ error: 'Current password is incorrect' });
   }
@@ -149,6 +159,63 @@ app.post('/api/auth/change-password', requireAdmin, asyncHandler(async (req, res
     passwordHash: bcrypt.hashSync(String(newPassword), 10)
   });
   res.json({ message: 'Password updated successfully' });
+}));
+
+const ALLOWED_ROLES = ['admin', 'lab_user', 'system_user'];
+function normalizeRole(role) {
+  const r = String(role || '').trim().toLowerCase();
+  if (r === 'lab' || r === 'lab_user' || r === 'lab user') return 'lab_user';
+  if (r === 'system' || r === 'system_user' || r === 'system user') return 'system_user';
+  if (r === 'admin') return 'admin';
+  return null;
+}
+
+// ADMIN ONLY: List all user accounts (Admin, Lab User, System User)
+app.get('/api/users', requireAdmin, asyncHandler(async (req, res) => {
+  res.json(await db.listUsers());
+}));
+
+// ADMIN ONLY: Create a Lab User, System User, or Admin account
+app.post('/api/users', requireAdmin, asyncHandler(async (req, res) => {
+  const username = String(req.body?.username || '').trim();
+  const password = String(req.body?.password || '');
+  const role = normalizeRole(req.body?.role);
+
+  if (username.length < 2) {
+    return res.status(400).json({ error: 'Username must be at least 2 characters' });
+  }
+  if (password.length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters' });
+  }
+  if (!role || !ALLOWED_ROLES.includes(role)) {
+    return res.status(400).json({ error: 'Role must be Lab User, System User, or Admin' });
+  }
+
+  const result = await db.createUser({
+    username,
+    passwordHash: bcrypt.hashSync(password, 10),
+    role
+  });
+  if (result.conflict) {
+    return res.status(409).json({ error: `Username "${username}" already exists` });
+  }
+  res.status(201).json(result.user);
+}));
+
+// ADMIN ONLY: Delete a user account
+app.delete('/api/users/:id', requireAdmin, asyncHandler(async (req, res) => {
+  const targetId = Number(req.params.id);
+  if (!Number.isInteger(targetId) || targetId <= 0) {
+    return res.status(400).json({ error: 'Invalid user ID' });
+  }
+  if (targetId === req.user.id) {
+    return res.status(400).json({ error: 'You cannot delete your own active account' });
+  }
+  const deleted = await db.deleteUser(targetId);
+  if (!deleted) {
+    return res.status(404).json({ error: 'User not found' });
+  }
+  res.json({ deleted: targetId });
 }));
 
 // PUBLIC: Get all workstations (Read-Only)
@@ -165,8 +232,8 @@ app.get('/api/workstations/:id', asyncHandler(async (req, res) => {
   res.json(ws);
 }));
 
-// ADMIN: Create workstation
-app.post('/api/workstations', requireAdmin, asyncHandler(async (req, res) => {
+// AUTHENTICATED (Admin / Lab User / System User): Create workstation
+app.post('/api/workstations', requireAuth, asyncHandler(async (req, res) => {
   const payload = sanitizeWorkstation(req.body);
   if (!payload.id || !payload.bay) {
     return res.status(400).json({ error: 'Workstation ID and Bay are required' });
@@ -179,8 +246,8 @@ app.post('/api/workstations', requireAdmin, asyncHandler(async (req, res) => {
   res.status(201).json(result.record);
 }));
 
-// ADMIN: Update workstation
-app.put('/api/workstations/:id', requireAdmin, asyncHandler(async (req, res) => {
+// AUTHENTICATED (Admin / Lab User / System User): Update workstation
+app.put('/api/workstations/:id', requireAuth, asyncHandler(async (req, res) => {
   const payload = sanitizeWorkstation(req.body);
   if (!payload.id || !payload.bay) {
     return res.status(400).json({ error: 'Workstation ID and Bay are required' });
@@ -196,7 +263,7 @@ app.put('/api/workstations/:id', requireAdmin, asyncHandler(async (req, res) => 
   res.json(result.record);
 }));
 
-// ADMIN: Delete workstation
+// ADMIN ONLY: Delete workstation
 app.delete('/api/workstations/:id', requireAdmin, asyncHandler(async (req, res) => {
   const targetId = req.params.id;
   const deleted = await db.deleteWorkstation(targetId);
@@ -206,9 +273,15 @@ app.delete('/api/workstations/:id', requireAdmin, asyncHandler(async (req, res) 
   res.json({ deleted: targetId });
 }));
 
-// ADMIN: Batch sync queued offline operations
-app.post('/api/sync', requireAdmin, asyncHandler(async (req, res) => {
+// AUTHENTICATED: Batch sync queued offline operations
+app.post('/api/sync', requireAuth, asyncHandler(async (req, res) => {
   const ops = Array.isArray(req.body?.operations) ? req.body.operations : [];
+  if (
+    req.user?.role !== 'admin' &&
+    ops.some((op) => op.type === 'DELETE' || op.type === 'REPLACE_ALL')
+  ) {
+    return res.status(403).json({ error: 'Admin access required for delete or replace operations' });
+  }
   const workstations = await db.applySyncOperations(ops, sanitizeWorkstation);
   res.json({ synced: ops.length, workstations });
 }));
@@ -224,14 +297,17 @@ app.get('/api/import/template', (req, res) => {
   res.send(xlsxBuf);
 });
 
-// ADMIN: Preview or apply Excel (.xlsx / .xls XML/HTML) or CSV import
-app.post('/api/import/excel', requireAdmin, asyncHandler(async (req, res) => {
+// AUTHENTICATED: Preview or apply Excel (.xlsx / .xls XML/HTML) or CSV import
+app.post('/api/import/excel', requireAuth, asyncHandler(async (req, res) => {
   const { filename = '', fileBase64 = '', mode = 'merge', dryRun = false } = req.body || {};
   if (!fileBase64 || typeof fileBase64 !== 'string') {
     return res.status(400).json({ error: 'Please select a spreadsheet file (.xlsx, .csv)' });
   }
   if (mode !== 'merge' && mode !== 'replace') {
     return res.status(400).json({ error: 'Invalid import mode' });
+  }
+  if (mode === 'replace' && !dryRun && req.user?.role !== 'admin') {
+    return res.status(403).json({ error: 'Only Admin can use Replace All import mode' });
   }
 
   let parsed;
@@ -280,9 +356,16 @@ function sanitizeCustomDevices(list) {
     .filter((d) => d.name && d.detail);
 }
 
+function normalizeUserType(val) {
+  const v = String(val || '').trim().toLowerCase();
+  if (v === 'lab' || v === 'lab user' || v === 'lab_user' || v === 'labuser') return 'Lab User';
+  return 'System User';
+}
+
 function sanitizeWorkstation(body = {}) {
   return {
     id: String(body.id || '').trim().toUpperCase(),
+    userType: normalizeUserType(body.userType),
     bay: String(body.bay || '').trim(),
     empName: String(body.empName || 'Unassigned').trim() || 'Unassigned',
     empId: String(body.empId || '-').trim() || '-',

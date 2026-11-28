@@ -101,6 +101,8 @@ body {
 .badge-active { background: #dcfce7; color: #166534; }
 .badge-vacant { background: #fef3c7; color: #92400e; }
 .badge-maint { background: #fee2e2; color: #991b1b; }
+.badge-type-sys { background: #dbeafe; color: #1e40af; }
+.badge-type-lab { background: #f3e8ff; color: #6b21a8; }
 
 .ws-details {
   display: grid; grid-template-columns: 1fr; gap: 6px;
