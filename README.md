@@ -46,4 +46,7 @@ office-asset-qr-fullstack/
    - **Root Directory:** `backend`
    - **Build Command:** `npm install`
    - **Start Command:** `npm start`
-3. Add environment variable `JWT_SECRET` with a strong secret key.
+3. Add environment variables:
+   - `JWT_SECRET` — a strong secret key
+   - `PUBLIC_URL` — your live URL (e.g. `https://office-asset-qr.onrender.com`)
+   - `DATABASE_URL` — **Recommended for permanent storage on Render!** Create a free PostgreSQL database on [Neon](https://neon.tech) or [Supabase](https://supabase.com) (or Render Postgres) and paste its connection string here. Without `DATABASE_URL`, Render's free tier resets local `database.json` whenever the service sleeps or redeploys. Tables are created automatically on startup.

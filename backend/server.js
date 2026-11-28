@@ -5,7 +5,7 @@ const path = require('path');
 const os = require('os');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { initDB, readDB, writeDB } = require('./db');
+const db = require('./db');
 const {
   parseSpreadsheetBuffer,
   mapRowsToWorkstations,
@@ -16,14 +16,14 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || 'office-asset-qr-local-secret-2026';
 
-initDB();
-
 app.use(cors());
 app.use(express.json({ limit: '15mb' }));
 
 // Serve Frontend PWA static files directly from ../frontend
 const FRONTEND_DIR = path.join(__dirname, '..', 'frontend');
 app.use(express.static(FRONTEND_DIR));
+
+const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 // Auth Middleware (Admin Only)
 function requireAdmin(req, res, next) {
@@ -54,51 +54,44 @@ function signAdminToken(admin) {
   return jwt.sign(formatAdmin(admin), JWT_SECRET, { expiresIn: '12h' });
 }
 
-function findAndVerifyAdmin(adminId, currentPassword) {
-  const db = readDB();
-  const admin = db.admins.find((a) => a.id === adminId);
+async function findAndVerifyAdmin(adminId, currentPassword) {
+  const admin = await db.getAdminById(adminId);
   if (!admin || !bcrypt.compareSync(String(currentPassword), admin.passwordHash)) {
     return null;
   }
-  return { db, admin };
+  return admin;
 }
 
 // Admin Login
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', asyncHandler(async (req, res) => {
   const { username, password } = req.body || {};
   if (!username || !password) {
     return res.status(400).json({ error: 'Username and password are required' });
   }
 
-  const db = readDB();
-  const admin = db.admins.find(
-    (a) => a.username.toLowerCase() === String(username).trim().toLowerCase()
-  );
-
+  const admin = await db.getAdminByUsername(username);
   if (!admin || !bcrypt.compareSync(String(password), admin.passwordHash)) {
     return res.status(401).json({ error: 'Invalid username or password' });
   }
 
   const token = signAdminToken(admin);
-
   res.json({
     token,
     admin: formatAdmin(admin)
   });
-});
+}));
 
 // Verify token
-app.get('/api/auth/me', requireAdmin, (req, res) => {
-  const db = readDB();
-  const admin = db.admins.find((a) => a.id === req.admin.id);
+app.get('/api/auth/me', requireAdmin, asyncHandler(async (req, res) => {
+  const admin = await db.getAdminById(req.admin.id);
   if (!admin) {
     return res.status(401).json({ error: 'Admin account not found' });
   }
   res.json({ admin: formatAdmin(admin) });
-});
+}));
 
 // Update Admin Profile (Own Username & Password)
-app.put('/api/auth/profile', requireAdmin, (req, res) => {
+app.put('/api/auth/profile', requireAdmin, asyncHandler(async (req, res) => {
   const { currentPassword, newUsername, newPassword } = req.body || {};
   if (!currentPassword) {
     return res.status(400).json({ error: 'Current password is required' });
@@ -118,150 +111,107 @@ app.put('/api/auth/profile', requireAdmin, (req, res) => {
     return res.status(400).json({ error: 'Provide a new admin name or new password' });
   }
 
-  const match = findAndVerifyAdmin(req.admin.id, currentPassword);
-  if (!match) {
+  const admin = await findAndVerifyAdmin(req.admin.id, currentPassword);
+  if (!admin) {
     return res.status(401).json({ error: 'Current password is incorrect' });
   }
-  const { db, admin } = match;
 
-  if (hasNewUsername) {
-    const duplicate = db.admins.some(
-      (a) => a.id !== admin.id && a.username.toLowerCase() === trimmedUsername.toLowerCase()
-    );
-    if (duplicate) {
-      return res.status(409).json({ error: 'That admin username is already taken' });
-    }
-    admin.username = trimmedUsername;
+  if (hasNewUsername && (await db.isAdminUsernameTaken(trimmedUsername, admin.id))) {
+    return res.status(409).json({ error: 'That admin username is already taken' });
   }
 
-  if (hasNewPassword) {
-    admin.passwordHash = bcrypt.hashSync(String(newPassword), 10);
-  }
+  const updated = await db.updateAdmin(admin.id, {
+    ...(hasNewUsername ? { username: trimmedUsername } : {}),
+    ...(hasNewPassword ? { passwordHash: bcrypt.hashSync(String(newPassword), 10) } : {})
+  });
 
-  writeDB(db);
-  const token = signAdminToken(admin);
+  const token = signAdminToken(updated);
   res.json({
     message: 'Admin account updated successfully',
     token,
-    admin: formatAdmin(admin)
+    admin: formatAdmin(updated)
   });
-});
+}));
 
 // Change Admin Password (kept for backwards compatibility)
-app.post('/api/auth/change-password', requireAdmin, (req, res) => {
+app.post('/api/auth/change-password', requireAdmin, asyncHandler(async (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
   if (!currentPassword || !newPassword || String(newPassword).length < 6) {
     return res.status(400).json({ error: 'New password must be at least 6 characters' });
   }
 
-  const match = findAndVerifyAdmin(req.admin.id, currentPassword);
-  if (!match) {
+  const admin = await findAndVerifyAdmin(req.admin.id, currentPassword);
+  if (!admin) {
     return res.status(401).json({ error: 'Current password is incorrect' });
   }
-  const { db, admin } = match;
 
-  admin.passwordHash = bcrypt.hashSync(String(newPassword), 10);
-  writeDB(db);
+  await db.updateAdmin(admin.id, {
+    passwordHash: bcrypt.hashSync(String(newPassword), 10)
+  });
   res.json({ message: 'Password updated successfully' });
-});
+}));
 
 // PUBLIC: Get all workstations (Read-Only)
-app.get('/api/workstations', (req, res) => {
-  const db = readDB();
-  res.json(db.workstations);
-});
+app.get('/api/workstations', asyncHandler(async (req, res) => {
+  res.json(await db.listWorkstations());
+}));
 
 // PUBLIC: Get single workstation by ID (Used when scanning QR code)
-app.get('/api/workstations/:id', (req, res) => {
-  const db = readDB();
-  const ws = db.workstations.find(
-    (w) => w.id.toLowerCase() === req.params.id.toLowerCase()
-  );
+app.get('/api/workstations/:id', asyncHandler(async (req, res) => {
+  const ws = await db.getWorkstationById(req.params.id);
   if (!ws) {
     return res.status(404).json({ error: 'Workstation not found' });
   }
   res.json(ws);
-});
+}));
 
 // ADMIN: Create workstation
-app.post('/api/workstations', requireAdmin, (req, res) => {
+app.post('/api/workstations', requireAdmin, asyncHandler(async (req, res) => {
   const payload = sanitizeWorkstation(req.body);
   if (!payload.id || !payload.bay) {
     return res.status(400).json({ error: 'Workstation ID and Bay are required' });
   }
 
-  const db = readDB();
-  if (db.workstations.some((w) => w.id.toLowerCase() === payload.id.toLowerCase())) {
+  const result = await db.createWorkstation(payload);
+  if (result.conflict) {
     return res.status(409).json({ error: `Workstation ${payload.id} already exists` });
   }
-
-  db.workstations.unshift(payload);
-  writeDB(db);
-  res.status(201).json(payload);
-});
+  res.status(201).json(result.record);
+}));
 
 // ADMIN: Update workstation
-app.put('/api/workstations/:id', requireAdmin, (req, res) => {
-  const targetId = req.params.id;
+app.put('/api/workstations/:id', requireAdmin, asyncHandler(async (req, res) => {
   const payload = sanitizeWorkstation(req.body);
   if (!payload.id || !payload.bay) {
     return res.status(400).json({ error: 'Workstation ID and Bay are required' });
   }
 
-  const db = readDB();
-  const idx = db.workstations.findIndex(
-    (w) => w.id.toLowerCase() === targetId.toLowerCase()
-  );
-  if (idx === -1) {
+  const result = await db.updateWorkstation(req.params.id, payload);
+  if (result.notFound) {
     return res.status(404).json({ error: 'Workstation not found' });
   }
-
-  db.workstations[idx] = payload;
-  writeDB(db);
-  res.json(payload);
-});
+  if (result.conflict) {
+    return res.status(409).json({ error: `Workstation ${payload.id} already exists` });
+  }
+  res.json(result.record);
+}));
 
 // ADMIN: Delete workstation
-app.delete('/api/workstations/:id', requireAdmin, (req, res) => {
+app.delete('/api/workstations/:id', requireAdmin, asyncHandler(async (req, res) => {
   const targetId = req.params.id;
-  const db = readDB();
-  const before = db.workstations.length;
-  db.workstations = db.workstations.filter(
-    (w) => w.id.toLowerCase() !== targetId.toLowerCase()
-  );
-
-  if (db.workstations.length === before) {
+  const deleted = await db.deleteWorkstation(targetId);
+  if (!deleted) {
     return res.status(404).json({ error: 'Workstation not found' });
   }
-
-  writeDB(db);
   res.json({ deleted: targetId });
-});
+}));
 
 // ADMIN: Batch sync queued offline operations
-app.post('/api/sync', requireAdmin, (req, res) => {
+app.post('/api/sync', requireAdmin, asyncHandler(async (req, res) => {
   const ops = Array.isArray(req.body?.operations) ? req.body.operations : [];
-  const db = readDB();
-
-  for (const op of ops) {
-    if (op.type === 'UPSERT' && op.record) {
-      const rec = sanitizeWorkstation(op.record);
-      const matchId = (op.originalId || rec.id).toLowerCase();
-      const idx = db.workstations.findIndex((w) => w.id.toLowerCase() === matchId);
-      if (idx !== -1) db.workstations[idx] = rec;
-      else db.workstations.unshift(rec);
-    } else if (op.type === 'DELETE' && op.id) {
-      db.workstations = db.workstations.filter(
-        (w) => w.id.toLowerCase() !== String(op.id).toLowerCase()
-      );
-    } else if (op.type === 'REPLACE_ALL' && Array.isArray(op.records)) {
-      db.workstations = op.records.map(sanitizeWorkstation);
-    }
-  }
-
-  writeDB(db);
-  res.json({ synced: ops.length, workstations: db.workstations });
-});
+  const workstations = await db.applySyncOperations(ops, sanitizeWorkstation);
+  res.json({ synced: ops.length, workstations });
+}));
 
 // PUBLIC: Download sample Excel (.xlsx) import template
 app.get('/api/import/template', (req, res) => {
@@ -275,7 +225,7 @@ app.get('/api/import/template', (req, res) => {
 });
 
 // ADMIN: Preview or apply Excel (.xlsx / .xls XML/HTML) or CSV import
-app.post('/api/import/excel', requireAdmin, (req, res) => {
+app.post('/api/import/excel', requireAdmin, asyncHandler(async (req, res) => {
   const { filename = '', fileBase64 = '', mode = 'merge', dryRun = false } = req.body || {};
   if (!fileBase64 || typeof fileBase64 !== 'string') {
     return res.status(400).json({ error: 'Please select a spreadsheet file (.xlsx, .csv)' });
@@ -300,52 +250,24 @@ app.post('/api/import/excel', requireAdmin, (req, res) => {
     });
   }
 
-  const db = readDB();
-  const existingMap = new Map(db.workstations.map((w, idx) => [w.id.toLowerCase(), idx]));
-  let added = 0;
-  let updated = 0;
-
-  if (mode === 'replace') {
-    added = parsed.records.length;
-    if (!dryRun) {
-      db.workstations = parsed.records;
-      writeDB(db);
-    }
-  } else {
-    const nextList = [...db.workstations];
-    const newItems = [];
-    for (const rec of parsed.records) {
-      const key = rec.id.toLowerCase();
-      if (existingMap.has(key)) {
-        updated++;
-        if (!dryRun) nextList[existingMap.get(key)] = rec;
-      } else {
-        added++;
-        if (!dryRun) newItems.push(rec);
-      }
-    }
-    if (!dryRun) {
-      db.workstations = [...newItems, ...nextList];
-      writeDB(db);
-    }
-  }
+  const result = await db.importWorkstations(parsed.records, mode, Boolean(dryRun));
 
   res.json({
     dryRun: Boolean(dryRun),
     mode,
     stats: {
       totalParsed: parsed.records.length,
-      added,
-      updated,
+      added: result.added,
+      updated: result.updated,
       skipped: parsed.skippedRows.length
     },
     mappedFields: parsed.mappedFields,
     extraColumns: parsed.extraColumns,
     skippedRows: parsed.skippedRows.slice(0, 20),
     preview: parsed.records.slice(0, 10),
-    ...(dryRun ? {} : { workstations: db.workstations })
+    ...(dryRun ? {} : { workstations: result.workstations })
   });
-});
+}));
 
 function sanitizeCustomDevices(list) {
   if (!Array.isArray(list)) return [];
@@ -378,14 +300,14 @@ function sanitizeWorkstation(body = {}) {
 }
 
 // Server network info for mobile QR generation
-app.get('/api/server-info', (req, res) => {
+app.get('/api/server-info', asyncHandler(async (req, res) => {
   const candidates = getNetworkCandidates();
   const lanIp = candidates[0]?.address || 'localhost';
   const hostname = os.hostname();
   const mdnsUrl = `http://${hostname}.local:${PORT}`;
   const publicUrl = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
-  const db = readDB();
-  const permanentUrl = String(db.settings?.permanentUrl || '').trim().replace(/\/+$/, '');
+  const settings = await db.getSettings();
+  const permanentUrl = String(settings?.permanentUrl || '').trim().replace(/\/+$/, '');
   const lanUrl = `http://${lanIp}:${PORT}`;
   res.json({
     port: Number(PORT),
@@ -395,6 +317,7 @@ app.get('/api/server-info', (req, res) => {
     lanUrl,
     publicUrl,
     permanentUrl,
+    storage: db.usingPostgres() ? 'postgres' : 'json',
     candidates: candidates.map((c) => ({
       name: c.name,
       address: c.address,
@@ -402,10 +325,10 @@ app.get('/api/server-info', (req, res) => {
       url: `http://${c.address}:${PORT}`
     }))
   });
-});
+}));
 
 // ADMIN: Save permanent QR base URL to server database
-app.put('/api/settings', requireAdmin, (req, res) => {
+app.put('/api/settings', requireAdmin, asyncHandler(async (req, res) => {
   const raw = String(req.body?.permanentUrl || '').trim().replace(/\/+$/, '');
   let permanentUrl = '';
   if (raw) {
@@ -419,15 +342,18 @@ app.put('/api/settings', requireAdmin, (req, res) => {
       return res.status(400).json({ error: 'Invalid permanent URL' });
     }
   }
-  const db = readDB();
-  db.settings = { ...(db.settings || {}), permanentUrl };
-  writeDB(db);
+  await db.saveSettings({ permanentUrl });
   res.json({ permanentUrl });
-});
+}));
 
 // Fallback to frontend index.html
 app.get('*', (req, res) => {
   res.sendFile(path.join(FRONTEND_DIR, 'index.html'));
+});
+
+app.use((err, req, res, next) => {
+  console.error('Server error:', err);
+  res.status(500).json({ error: 'Internal server error' });
 });
 
 function isVirtualInterface(name) {
@@ -468,19 +394,28 @@ function getLocalIP() {
   return candidates.length > 0 ? candidates[0].address : 'localhost';
 }
 
-app.listen(PORT, '0.0.0.0', () => {
-  const candidates = getNetworkCandidates().filter((c) => !isVirtualInterface(c.name));
-  const ip = candidates[0]?.address || getLocalIP();
-  const host = os.hostname();
-  console.log('====================================================');
-  console.log(' Office IT Asset & Workstation QR Manager Running! ');
-  console.log('====================================================');
-  console.log(` Local PC URL  : http://localhost:${PORT}`);
-  console.log(` Primary LAN   : http://${ip}:${PORT}`);
-  for (const c of candidates.slice(1)) {
-    console.log(` Other LAN IP  : http://${c.address}:${PORT} (${c.name})`);
-  }
-  console.log(` Hostname mDNS : http://${host}.local:${PORT}`);
-  console.log(' Default Admin : admin / admin123');
-  console.log('====================================================');
+async function startServer() {
+  await db.initDB();
+  app.listen(PORT, '0.0.0.0', () => {
+    const candidates = getNetworkCandidates().filter((c) => !isVirtualInterface(c.name));
+    const ip = candidates[0]?.address || getLocalIP();
+    const host = os.hostname();
+    console.log('====================================================');
+    console.log(' Office IT Asset & Workstation QR Manager Running! ');
+    console.log('====================================================');
+    console.log(` Storage       : ${db.usingPostgres() ? 'PostgreSQL (Persistent)' : 'Local JSON (backend/data/database.json)'}`);
+    console.log(` Local PC URL  : http://localhost:${PORT}`);
+    console.log(` Primary LAN   : http://${ip}:${PORT}`);
+    for (const c of candidates.slice(1)) {
+      console.log(` Other LAN IP  : http://${c.address}:${PORT} (${c.name})`);
+    }
+    console.log(` Hostname mDNS : http://${host}.local:${PORT}`);
+    console.log(' Default Admin : admin / admin123');
+    console.log('====================================================');
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to initialize database or start server:', err);
+  process.exit(1);
 });

@@ -1,10 +1,10 @@
--- Optional PostgreSQL Schema (if you migrate from local JSON DB to PostgreSQL)
+-- PostgreSQL Schema (auto-created by backend/db.js when DATABASE_URL is set)
 CREATE TABLE IF NOT EXISTS admins (
   id SERIAL PRIMARY KEY,
   username VARCHAR(100) UNIQUE NOT NULL,
   password_hash TEXT NOT NULL,
   role VARCHAR(50) DEFAULT 'admin',
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS workstations (
@@ -21,5 +21,11 @@ CREATE TABLE IF NOT EXISTS workstations (
   custom_devices JSONB DEFAULT '[]'::jsonb,
   status VARCHAR(30) DEFAULT 'Active',
   notes TEXT DEFAULT '',
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  key VARCHAR(100) PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT ''
 );
