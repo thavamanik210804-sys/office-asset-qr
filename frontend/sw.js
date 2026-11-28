@@ -1,4 +1,4 @@
-const CACHE_NAME = 'office-asset-qr-fullstack-v17';
+const CACHE_NAME = 'office-asset-qr-fullstack-v18';
 const STATIC_ASSETS = [
   './',
   './index.html',

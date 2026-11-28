@@ -696,6 +696,7 @@
     document.getElementById('fOther').value = ws.other;
     document.getElementById('fStatus').value = ws.status;
     document.getElementById('fNotes').value = ws.notes;
+    syncAllBrandPickers();
     renderCustomDeviceRows(getCustomDevices(ws));
     openModal('wsModal');
   }
@@ -1006,8 +1007,50 @@
     }
   });
 
+  function syncBrandPicker(inputId) {
+    const picker = document.querySelector(`.brand-picker[data-target="${inputId}"]`);
+    const input = document.getElementById(inputId);
+    if (!picker || !input) return;
+    const raw = input.value.trim().toLowerCase();
+    if (!raw) {
+      picker.value = '';
+      return;
+    }
+    const opts = Array.from(picker.options)
+      .map((o) => o.value)
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length);
+    const matched = opts.find((opt) => {
+      const o = opt.toLowerCase();
+      return raw === o || raw.startsWith(o + ' ') || raw.startsWith(o + '(');
+    });
+    picker.value = matched || '';
+  }
+
+  function syncAllBrandPickers() {
+    document.querySelectorAll('.brand-picker').forEach((picker) => {
+      syncBrandPicker(picker.dataset.target);
+    });
+  }
+
+  document.querySelectorAll('.brand-picker').forEach((picker) => {
+    const targetId = picker.dataset.target;
+    const input = document.getElementById(targetId);
+    picker.addEventListener('change', () => {
+      if (!input) return;
+      const val = picker.value;
+      if (val) {
+        input.value = val;
+        if (val !== '-') input.focus();
+      }
+    });
+    if (input) {
+      input.addEventListener('input', () => syncBrandPicker(targetId));
+    }
+  });
+
   document.getElementById('addCustomDeviceBtn').addEventListener('click', () => {
-    if (!token) return showToast('Admin login required!');
+    if (!token) return showToast('Login required!');
     addCustomDeviceRow();
   });
 
@@ -1019,6 +1062,7 @@
     document.getElementById('fUserType').value =
       currentAdmin?.role === 'lab_user' ? 'Lab User' : 'System User';
     document.getElementById('fOwnership').value = 'Own';
+    syncAllBrandPickers();
     renderCustomDeviceRows([]);
     openModal('wsModal');
   });

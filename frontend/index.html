@@ -197,7 +197,7 @@
 
   <!-- Add / Edit Workstation Modal -->
   <div id="wsModal" class="modal-backdrop">
-    <div class="modal">
+    <div class="modal" style="max-width:700px;">
       <div class="modal-header">
         <h3 id="wsModalTitle">Add Workstation</h3>
         <button class="modal-close" data-close="wsModal">&times;</button>
@@ -236,24 +236,90 @@
             <input id="fEmpId" class="input" placeholder="e.g. EMP-204" />
           </div>
           <div class="form-group">
-            <label>Monitor 1 Model &amp; Serial</label>
-            <input id="fMonitor1" class="input" placeholder="e.g. Dell P2422H (SN: DL9981)" />
+            <label>Monitor 1 Brand / Model &amp; Serial</label>
+            <div class="combo-field">
+              <select class="select brand-picker" data-target="fMonitor1" aria-label="Monitor 1 Brand">
+                <option value="">-- Select Brand --</option>
+                <option value="Dell">Dell</option>
+                <option value="HP">HP</option>
+                <option value="Samsung">Samsung</option>
+                <option value="BenQ">BenQ</option>
+                <option value="Lenovo">Lenovo</option>
+                <option value="Acer">Acer</option>
+                <option value="LG">LG</option>
+                <option value="ViewSonic">ViewSonic</option>
+                <option value="-">None (-)</option>
+              </select>
+              <input id="fMonitor1" class="input" placeholder="e.g. Dell P2422H (SN: DL9981)" />
+            </div>
           </div>
           <div class="form-group">
-            <label>Monitor 2 Model &amp; Serial</label>
-            <input id="fMonitor2" class="input" placeholder="e.g. HP E24 G4 (SN: HP4410)" />
+            <label>Monitor 2 Brand / Model &amp; Serial</label>
+            <div class="combo-field">
+              <select class="select brand-picker" data-target="fMonitor2" aria-label="Monitor 2 Brand">
+                <option value="">-- Select Brand --</option>
+                <option value="Dell">Dell</option>
+                <option value="HP">HP</option>
+                <option value="Samsung">Samsung</option>
+                <option value="BenQ">BenQ</option>
+                <option value="Lenovo">Lenovo</option>
+                <option value="Acer">Acer</option>
+                <option value="LG">LG</option>
+                <option value="ViewSonic">ViewSonic</option>
+                <option value="-">None (-)</option>
+              </select>
+              <input id="fMonitor2" class="input" placeholder="e.g. BenQ GW2480 (SN: BQ4410)" />
+            </div>
           </div>
           <div class="form-group">
             <label>Keyboard Details</label>
-            <input id="fKeyboard" class="input" placeholder="e.g. Logitech K120 Wired" />
+            <div class="combo-field">
+              <select class="select brand-picker" data-target="fKeyboard" aria-label="Keyboard Brand">
+                <option value="">-- Select Brand --</option>
+                <option value="Dell">Dell</option>
+                <option value="HP">HP</option>
+                <option value="Logitech">Logitech</option>
+                <option value="Lenovo">Lenovo</option>
+                <option value="Acer">Acer</option>
+                <option value="Zebronics">Zebronics</option>
+                <option value="-">None (-)</option>
+              </select>
+              <input id="fKeyboard" class="input" placeholder="e.g. Logitech K120 Wired" />
+            </div>
           </div>
           <div class="form-group">
             <label>Mouse Details</label>
-            <input id="fMouse" class="input" placeholder="e.g. Logitech B100 Optical" />
+            <div class="combo-field">
+              <select class="select brand-picker" data-target="fMouse" aria-label="Mouse Brand">
+                <option value="">-- Select Brand --</option>
+                <option value="Dell">Dell</option>
+                <option value="HP">HP</option>
+                <option value="Logitech">Logitech</option>
+                <option value="Lenovo">Lenovo</option>
+                <option value="Acer">Acer</option>
+                <option value="Zebronics">Zebronics</option>
+                <option value="-">None (-)</option>
+              </select>
+              <input id="fMouse" class="input" placeholder="e.g. Logitech B100 Optical" />
+            </div>
           </div>
           <div class="form-group">
-            <label>CPU / Laptop Serial</label>
-            <input id="fSystem" class="input" placeholder="e.g. HP ProDesk 400 (SN: HP7721)" />
+            <label>CPU / Laptop / Thin Client &amp; Serial</label>
+            <div class="combo-field">
+              <select class="select brand-picker" data-target="fSystem" aria-label="System Brand or Model">
+                <option value="">-- Select Model / Brand --</option>
+                <option value="HP t430">HP t430</option>
+                <option value="HP t420">HP t420</option>
+                <option value="Clientronix">Clientronix</option>
+                <option value="Dell">Dell</option>
+                <option value="HP">HP</option>
+                <option value="Lenovo">Lenovo</option>
+                <option value="Acer">Acer</option>
+                <option value="Samsung">Samsung</option>
+                <option value="-">None (-)</option>
+              </select>
+              <input id="fSystem" class="input" placeholder="e.g. HP t430 (SN: HP7721)" />
+            </div>
           </div>
           <div class="form-group">
             <label>Headset / UPS / Other</label>
